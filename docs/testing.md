@@ -1,18 +1,24 @@
 # Testing
 
-> **Template — filled during bootstrap.**
-
 ## The contract
 - Every acceptance criterion maps to at least one test (criterion ↔ test map lives in the plan).
 - Tests assert **behavior**, not implementation details or mere status codes.
 - The whole suite runs inside `scripts/check` — one command, everywhere.
 
 ## Frameworks & layout
-<!-- Test framework(s), where tests live, naming pattern. -->
+- **Frameworks:** `pytest` (with `@pytest.mark.slow` registered in `pyproject.toml`), `ruff` (lint + format check), and `mypy` (static type check), executed via `uv run --frozen`.
+- **Layout:** `tests/` mirrors `src/stock_price_prediction/` (`test_data.py`, `test_features.py`, `test_models.py`, `test_evaluation.py`, `test_reporting.py`, `test_cli.py`, plus `test_anti_leakage.py` and `test_architecture_boundaries.py`).
+- **Offline determinism:** All `scripts/check` tests run strictly offline using deterministic synthetic OHLCV, quarterly fundamental, and macro fixtures (fixed `random_state = 42`, fixed clock/date ranges, zero live `yfinance` network calls).
+- **Headless plotting:** `MPLBACKEND=Agg` is set in `scripts/check.conf` and `reporting` uses the `Agg` backend so chart rendering never opens GUI windows or depends on display animations.
+- **UI / E2E:** None — this is a CLI-only project (`e2e: none`).
 
 ## What must be tested
-<!-- e.g. every business rule (BR-n), every boundary/forbidden dependency; the e2e journeys and
-     budget, if the project has e2e at all (Test layers). -->
+- **Every business rule (`BR-1`…`BR-8`):** Single-ticker boundary validation, 3-year daily `auto_adjust=True` validation and `InsufficientHistoryError`, chronological splitting, training-window-only scaling, three-family (`technical`, `fundamental`, `macro`) feature construction, mandatory `NaiveBaseline` benchmarking, and comparison chart output generation.
+- **Anti-leakage invariants:** Perturbing future OHLCV, fundamental, or macro rows (`> t`) must leave all engineered features at `<= t` and all training-window scaler statistics bit-for-bit identical.
+- **Architecture boundary tests:** AST/import checks proving `features`, `models`, and `evaluation` never import `yfinance` or downstream modules, and `reporting` never imports `yfinance` or trains models.
+- **Two-speed split (selector-based, never a file list):**
+  - `[fast]`: `ruff check`, `ruff format --check`, `mypy`, and `pytest -q -m "not slow"` (unit, boundary, and anti-leakage tests).
+  - `full`-only: `pytest -q -m "slow"` (end-to-end synthetic 3-year walk-forward training across `NaiveBaseline`, `Ridge`, and `HistGradientBoostingRegressor`, plus headless PNG model comparison chart generation).
 
 ## Test layers
 1. **The cheapest test that proves the criterion.** Unit first, then component or integration
