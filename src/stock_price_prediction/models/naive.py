@@ -22,5 +22,7 @@ class NaiveBaseline:
     def predict_next_close(self) -> float:
         """Return the fitted persistence forecast."""
         if self._last_close is None:
-            raise DataValidationError("NaiveBaseline must be fit before calling predict_next_close.")
+            raise DataValidationError(
+                "NaiveBaseline must be fit before calling predict_next_close."
+            )
         return self._last_close

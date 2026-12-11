@@ -41,8 +41,10 @@ def load_close_csv(
     try:
         with csv_path.open("r", encoding="utf-8", newline="") as handle:
             reader = csv.DictReader(handle)
-            if reader.fieldnames is None or "Date" not in reader.fieldnames or (
-                "Close" not in reader.fieldnames
+            if (
+                reader.fieldnames is None
+                or "Date" not in reader.fieldnames
+                or ("Close" not in reader.fieldnames)
             ):
                 raise DataValidationError("Input CSV must contain 'Date' and 'Close' columns.")
 
@@ -53,7 +55,8 @@ def load_close_csv(
                 raw_close = (row.get("Close") or "").strip()
                 if not _ISO_DATE_PATTERN.fullmatch(raw_date):
                     raise DataValidationError(
-                        f"Invalid trading date '{raw_date}' at CSV row {row_num}; expected YYYY-MM-DD."
+                        f"Invalid trading date '{raw_date}' at CSV row {row_num}; "
+                        "expected YYYY-MM-DD."
                     )
                 try:
                     trading_date = date.fromisoformat(raw_date)

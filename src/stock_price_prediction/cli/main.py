@@ -83,3 +83,7 @@ def run(
 def main() -> None:
     """Console script entrypoint."""
     raise SystemExit(run())
+
+
+if __name__ == "__main__":
+    main()
