@@ -3,10 +3,16 @@
 import argparse
 import sys
 from collections.abc import Sequence
+from datetime import date
 from pathlib import Path
 from typing import TextIO
 
-from stock_price_prediction.data import load_close_csv
+from stock_price_prediction.data import (
+    MarketDataProvider,
+    ingest_market_dataset,
+    load_close_csv,
+    validate_cache_dir,
+)
 from stock_price_prediction.errors import StockPredictionError
 from stock_price_prediction.models import NaiveBaseline
 from stock_price_prediction.reporting import (
@@ -30,8 +36,18 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--input",
-        required=True,
-        help="Path to local historical daily CSV containing Date and Close columns.",
+        default=None,
+        help="Optional path to local historical daily CSV containing Date and Close columns.",
+    )
+    parser.add_argument(
+        "--cache-dir",
+        default=None,
+        help="Optional directory for reproducible daily market-data bundle caching.",
+    )
+    parser.add_argument(
+        "--refresh-cache",
+        action="store_true",
+        help="Bypass any cached market-data bundle and re-fetch from the provider.",
     )
     parser.add_argument(
         "--output-json",
@@ -46,6 +62,8 @@ def run(
     *,
     stdout: TextIO | None = None,
     stderr: TextIO | None = None,
+    provider: MarketDataProvider | None = None,
+    today_utc: date | None = None,
 ) -> int:
     """Execute the forecasting pipeline and return a process exit code."""
     out = stdout if stdout is not None else sys.stdout
@@ -58,7 +76,22 @@ def run(
         if args.output_json is not None:
             output_path = validate_output_path(Path(args.output_json))
 
-        series = load_close_csv(Path(args.input), args.ticker)
+        cache_dir: Path | None = None
+        if args.cache_dir is not None:
+            cache_dir = validate_cache_dir(Path(args.cache_dir))
+
+        if args.input is not None:
+            series = load_close_csv(Path(args.input), args.ticker)
+        else:
+            dataset = ingest_market_dataset(
+                args.ticker,
+                provider=provider,
+                cache_dir=cache_dir,
+                refresh_cache=bool(args.refresh_cache),
+                today_utc=today_utc,
+            )
+            series = dataset.to_close_series()
+
         model = NaiveBaseline().fit(series)
         predicted_close = model.predict_next_close()
         latest = series.records[-1]
