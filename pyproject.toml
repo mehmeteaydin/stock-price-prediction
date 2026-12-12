@@ -8,7 +8,11 @@ version = "0.1.0"
 description = "Single-stock next-day closing price forecasting CLI"
 readme = "README.md"
 requires-python = ">=3.13,<3.14"
-dependencies = []
+dependencies = [
+  "numpy>=2.1",
+  "pandas>=2.2",
+  "yfinance>=0.2.50",
+]
 
 [project.scripts]
 stock-pred = "stock_price_prediction.cli.main:main"
@@ -41,3 +45,7 @@ python_version = "3.13"
 strict = true
 mypy_path = "src"
 packages = ["stock_price_prediction"]
+
+[[tool.mypy.overrides]]
+module = ["yfinance", "yfinance.*", "pandas", "pandas.*"]
+ignore_missing_imports = true
