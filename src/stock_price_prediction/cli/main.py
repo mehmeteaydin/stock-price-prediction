@@ -13,11 +13,16 @@ from stock_price_prediction.data import (
     load_close_csv,
     validate_cache_dir,
 )
-from stock_price_prediction.errors import StockPredictionError
+from stock_price_prediction.errors import DataValidationError, StockPredictionError
+from stock_price_prediction.evaluation import evaluate_and_forecast
+from stock_price_prediction.features import VALID_FEATURE_GROUPS, build_supervised_dataset
 from stock_price_prediction.models import NaiveBaseline
 from stock_price_prediction.reporting import (
+    format_comparison_summary,
     format_summary,
     validate_output_path,
+    write_comparison_csv_report,
+    write_comparison_json_report,
     write_json_report,
 )
 from stock_price_prediction.types import ForecastResult
@@ -50,11 +55,35 @@ def build_parser() -> argparse.ArgumentParser:
         help="Bypass any cached market-data bundle and re-fetch from the provider.",
     )
     parser.add_argument(
+        "--feature-groups",
+        default=",".join(VALID_FEATURE_GROUPS),
+        help="Comma-separated feature groups to include (technical,fundamental,macro).",
+    )
+    parser.add_argument(
         "--output-json",
         default=None,
         help="Optional file path for deterministic JSON forecast output.",
     )
+    parser.add_argument(
+        "--output-csv",
+        default=None,
+        help="Optional file path for out-of-sample Test predictions CSV output.",
+    )
     return parser
+
+
+def _parse_feature_groups(raw: str) -> tuple[str, ...]:
+    tokens = [part.strip() for part in raw.split(",") if part.strip()]
+    if not tokens:
+        raise DataValidationError("At least one feature group must be specified.")
+    invalid = [token for token in tokens if token not in VALID_FEATURE_GROUPS]
+    if invalid:
+        raise DataValidationError(
+            f"Unknown feature group(s): {', '.join(invalid)}. "
+            f"Valid options: {', '.join(VALID_FEATURE_GROUPS)}."
+        )
+    deduped = tuple(dict.fromkeys(tokens))
+    return deduped
 
 
 def run(
@@ -72,17 +101,39 @@ def run(
     args = parser.parse_args(list(argv) if argv is not None else None)
 
     try:
-        output_path: Path | None = None
+        json_output_path: Path | None = None
         if args.output_json is not None:
-            output_path = validate_output_path(Path(args.output_json))
+            json_output_path = validate_output_path(Path(args.output_json))
+
+        csv_output_path: Path | None = None
+        if args.output_csv is not None:
+            csv_output_path = validate_output_path(Path(args.output_csv))
 
         cache_dir: Path | None = None
         if args.cache_dir is not None:
             cache_dir = validate_cache_dir(Path(args.cache_dir))
 
         if args.input is not None:
+            if csv_output_path is not None:
+                raise DataValidationError(
+                    "--output-csv is only supported on multi-model runs without --input."
+                )
             series = load_close_csv(Path(args.input), args.ticker)
+            model = NaiveBaseline().fit(series)
+            predicted_close = model.predict_next_close()
+            latest = series.records[-1]
+            result = ForecastResult(
+                ticker=series.ticker,
+                last_trading_date=latest.trading_date,
+                last_close=latest.close,
+                predicted_close=predicted_close,
+                model_name=model.MODEL_NAME,
+            )
+            if json_output_path is not None:
+                write_json_report(result, json_output_path)
+            out.write(format_summary(result))
         else:
+            feature_groups = _parse_feature_groups(args.feature_groups)
             dataset = ingest_market_dataset(
                 args.ticker,
                 provider=provider,
@@ -90,22 +141,13 @@ def run(
                 refresh_cache=bool(args.refresh_cache),
                 today_utc=today_utc,
             )
-            series = dataset.to_close_series()
-
-        model = NaiveBaseline().fit(series)
-        predicted_close = model.predict_next_close()
-        latest = series.records[-1]
-        result = ForecastResult(
-            ticker=series.ticker,
-            last_trading_date=latest.trading_date,
-            last_close=latest.close,
-            predicted_close=predicted_close,
-            model_name=model.MODEL_NAME,
-        )
-
-        if output_path is not None:
-            write_json_report(result, output_path)
-        out.write(format_summary(result))
+            supervised = build_supervised_dataset(dataset, feature_groups=feature_groups)
+            report = evaluate_and_forecast(supervised, dataset.to_close_series())
+            if json_output_path is not None:
+                write_comparison_json_report(report, json_output_path)
+            if csv_output_path is not None:
+                write_comparison_csv_report(report, csv_output_path)
+            out.write(format_comparison_summary(report))
     except StockPredictionError as exc:
         err.write(f"Error: {exc}\n")
         return 1
