@@ -103,3 +103,41 @@ class SupervisedDataset:
     targets: tuple[float, ...]
     inference_date: date
     inference_features: tuple[float, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class EvaluationMetrics:
+    """Point-accuracy and directional evaluation metrics for one split."""
+
+    mae: float
+    rmse: float
+    mape: float
+    directional_accuracy: float
+
+
+@dataclass(frozen=True, slots=True)
+class ModelComparisonEntry:
+    """Validation/test evaluation metrics, predictions, and next-day forecast per model."""
+
+    model_name: str
+    validation_metrics: EvaluationMetrics
+    test_metrics: EvaluationMetrics
+    test_predictions: tuple[float, ...]
+    predicted_next_close: float
+
+
+@dataclass(frozen=True, slots=True)
+class MultiModelForecastReport:
+    """Chronological 70/15/15 comparison report and next-day forecast."""
+
+    ticker: str
+    last_trading_date: date
+    last_close: float
+    selected_model: str
+    predicted_close: float
+    split_sizes: tuple[int, int, int]
+    feature_groups: tuple[str, ...]
+    test_dates: tuple[date, ...]
+    test_actuals: tuple[float, ...]
+    models: tuple[ModelComparisonEntry, ...]
+    random_state: int
