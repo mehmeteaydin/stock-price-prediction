@@ -106,7 +106,7 @@ def build_technical_features(ohlcv: Sequence[OHLCVRecord]) -> tuple[tuple[float,
         )
     returns_1d: list[float] = [0.0]
     for idx in range(1, len(closes)):
-        if closes[idx - 1] <= 0.0 or not math.isfinite(closes[idx]):
+        if closes[idx] <= 0.0 or not math.isfinite(closes[idx]):
             raise DataValidationError(
                 f"Invalid close price encountered at index {idx} ({ohlcv[idx].trading_date})."
             )

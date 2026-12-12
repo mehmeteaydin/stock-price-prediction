@@ -246,6 +246,26 @@ def test_invalid_or_insufficient_inputs_fail_fast() -> None:
     with pytest.raises(InsufficientHistoryError):
         build_supervised_dataset(exact_50_ds)
 
+    bad_final_bar = OHLCVRecord(
+        trading_date=base.ohlcv[-1].trading_date,
+        open=base.ohlcv[-1].open,
+        high=base.ohlcv[-1].high,
+        low=base.ohlcv[-1].low,
+        close=0.0,
+        volume=base.ohlcv[-1].volume,
+    )
+    bad_final_ds = MarketDataset(
+        ticker="AAPL",
+        ohlcv=base.ohlcv[:-1] + (bad_final_bar,),
+        quarterly_statements=base.quarterly_statements,
+        macro_series=base.macro_series,
+        fetched_utc_date=base.fetched_utc_date,
+    )
+    with pytest.raises(DataValidationError):
+        build_feature_matrix(bad_final_ds, feature_groups=("technical",))
+    with pytest.raises(DataValidationError):
+        build_supervised_dataset(bad_final_ds)
+
 
 def test_feature_pipeline_determinism() -> None:
     """AC-7: Identical datasets produce bit-for-bit identical feature matrices and targets."""
