@@ -55,6 +55,7 @@ FORBIDDEN_BY_MODULE: dict[str, set[str]] = {
     },
     "cli": {
         "yfinance",
+        "pandas",
         "csv",
         "json",
     },
@@ -78,7 +79,7 @@ def _matches_forbidden(imported: str, forbidden: str) -> bool:
 
 
 def test_six_modules_exist_and_obey_forbidden_dependencies() -> None:
-    """AC-6: All 6 modules and 3 feature submodules exist and obey forbidden dependency rules."""
+    """AC-6/AC-8: All 6 modules obey forbidden dependencies and never use .info or .bfill."""
     for module in EXPECTED_MODULES:
         assert (SRC_ROOT / module / "__init__.py").is_file(), f"Missing module: {module}"
     for submodule in EXPECTED_FEATURE_SUBMODULES:
@@ -94,7 +95,16 @@ def test_six_modules_exist_and_obey_forbidden_dependencies() -> None:
                         f"Forbidden dependency in {py_file}: '{imported}' matches '{forbidden}'"
                     )
 
-    for py_file in sorted((SRC_ROOT / "features").rglob("*.py")):
-        source = py_file.read_text(encoding="utf-8")
-        assert ".shift(-" not in source, f"Look-ahead shift(-k) forbidden in {py_file}"
-        assert ".bfill(" not in source, f"Back-fill forbidden in {py_file}"
+    for folder in ("data", "features"):
+        for py_file in sorted((SRC_ROOT / folder).rglob("*.py")):
+            source = py_file.read_text(encoding="utf-8")
+            assert ".shift(-" not in source, f"Look-ahead shift(-k) forbidden in {py_file}"
+            assert ".bfill(" not in source, f"Back-fill forbidden in {py_file}"
+
+    provider_tree = ast.parse(
+        (SRC_ROOT / "data" / "provider.py").read_text(encoding="utf-8"),
+        filename="provider.py",
+    )
+    for node in ast.walk(provider_tree):
+        if isinstance(node, ast.Attribute):
+            assert node.attr != "info", "Snapshot ticker.info access is forbidden in data/provider"

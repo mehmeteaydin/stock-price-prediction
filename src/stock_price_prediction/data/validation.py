@@ -33,7 +33,7 @@ def validate_ticker(ticker: str) -> str:
 def validate_cache_dir(cache_dir: Path) -> Path:
     """Reject empty cache paths, directory traversal ('..'), and non-directory files."""
     raw = str(cache_dir).strip()
-    if not raw:
+    if not raw or raw == ".":
         raise DataValidationError("Cache directory path must not be empty.")
     if ".." in cache_dir.parts:
         raise DataValidationError(

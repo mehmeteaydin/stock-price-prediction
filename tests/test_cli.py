@@ -1,15 +1,25 @@
-"""CLI tests covering AC-1 through AC-5."""
+"""CLI tests covering Spec 0001 CSV override and Spec 0002 default ingestion/caching."""
 
 import io
 import json
 import subprocess
 import sys
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
 
 from stock_price_prediction.cli.main import run
+from stock_price_prediction.data import DEFAULT_MACRO_SYMBOLS
+from stock_price_prediction.errors import DataFetchError
 from stock_price_prediction.reporting import DISCLAIMER
+from stock_price_prediction.types import (
+    MacroSeries,
+    MarketDataset,
+    OHLCVRecord,
+    PriceRecord,
+    QuarterlyStatementSnapshot,
+)
 
 
 def _write_sample_csv(path: Path) -> Path:
@@ -20,8 +30,60 @@ def _write_sample_csv(path: Path) -> Path:
     return path
 
 
+class _MockMarketProvider:
+    def __init__(self, *, rows: int = 505, fail: bool = False) -> None:
+        self.calls: int = 0
+        self._rows = rows
+        self._fail = fail
+
+    def fetch_market_dataset(
+        self,
+        ticker: str,
+        *,
+        today_utc: date | None = None,
+        min_trading_days: int = 500,
+    ) -> MarketDataset:
+        self.calls += 1
+        if self._fail:
+            raise DataFetchError(f"Simulated network outage for {ticker}")
+        ref_date = today_utc if today_utc is not None else date(2026, 12, 12)
+        start = date(2024, 1, 2)
+        ohlcv = tuple(
+            OHLCVRecord(
+                trading_date=start + timedelta(days=i),
+                open=180.0 + i * 0.1,
+                high=181.0 + i * 0.1,
+                low=179.0 + i * 0.1,
+                close=180.5 + i * 0.1,
+                volume=1_000_000.0,
+            )
+            for i in range(self._rows)
+        )
+        macros = tuple(
+            MacroSeries(
+                symbol=sym,
+                records=(PriceRecord(trading_date=start, close=20.0),),
+            )
+            for sym in DEFAULT_MACRO_SYMBOLS
+        )
+        statements = (
+            QuarterlyStatementSnapshot(
+                statement_name="quarterly_income_stmt",
+                period_end=date(2026, 9, 30),
+                metrics=(("Total Revenue", 100_000.0),),
+            ),
+        )
+        return MarketDataset(
+            ticker=ticker,
+            ohlcv=ohlcv,
+            quarterly_statements=statements,
+            macro_series=macros,
+            fetched_utc_date=ref_date,
+        )
+
+
 def test_valid_ticker_produces_naive_forecast(tmp_path: Path) -> None:
-    """AC-1: Valid ticker + ascending CSV prints summary with NaiveBaseline forecast and exits 0."""
+    """Valid ticker + ascending CSV prints summary with NaiveBaseline forecast and exits 0."""
     csv_path = _write_sample_csv(tmp_path / "aapl.csv")
     stdout = io.StringIO()
     stderr = io.StringIO()
@@ -39,8 +101,54 @@ def test_valid_ticker_produces_naive_forecast(tmp_path: Path) -> None:
     assert DISCLAIMER in output
 
 
+def test_cli_default_yfinance_ingestion_without_input(tmp_path: Path) -> None:
+    """AC-1: Omitting --input invokes provider ingestion and prints NaiveBaseline output."""
+    provider = _MockMarketProvider(rows=505)
+    out_json = tmp_path / "forecast.json"
+    stdout = io.StringIO()
+    stderr = io.StringIO()
+
+    code = run(
+        ["--ticker", "AAPL", "--output-json", str(out_json)],
+        stdout=stdout,
+        stderr=stderr,
+        provider=provider,
+        today_utc=date(2026, 12, 12),
+    )
+
+    assert code == 0
+    assert provider.calls == 1
+    assert stderr.getvalue() == ""
+    expected_close = 180.5 + 504 * 0.1
+    assert "Ticker: AAPL" in stdout.getvalue()
+    assert f"Predicted next close: {expected_close:.2f}" in stdout.getvalue()
+    payload = json.loads(out_json.read_text(encoding="utf-8"))
+    assert payload["ticker"] == "AAPL"
+    assert payload["predicted_close"] == pytest.approx(round(expected_close, 2))
+    assert payload["notice"] == DISCLAIMER
+
+
+def test_cli_input_csv_override_skips_provider(tmp_path: Path) -> None:
+    """AC-2: Passing --input preserves Spec 0001 CSV behavior without calling provider."""
+    csv_path = _write_sample_csv(tmp_path / "msft.csv")
+    provider = _MockMarketProvider(rows=505)
+    stdout = io.StringIO()
+    stderr = io.StringIO()
+
+    code = run(
+        ["--ticker", "MSFT", "--input", str(csv_path)],
+        stdout=stdout,
+        stderr=stderr,
+        provider=provider,
+    )
+
+    assert code == 0
+    assert provider.calls == 0
+    assert "Last close: 152.40" in stdout.getvalue()
+
+
 def test_malformed_ticker_cli_error(tmp_path: Path) -> None:
-    """AC-2: Malformed ticker exits non-zero with concise stderr message and no traceback."""
+    """Malformed ticker exits non-zero with concise stderr message and no traceback."""
     csv_path = _write_sample_csv(tmp_path / "aapl.csv")
     stdout = io.StringIO()
     stderr = io.StringIO()
@@ -55,7 +163,7 @@ def test_malformed_ticker_cli_error(tmp_path: Path) -> None:
 
 
 def test_invalid_history_cli_error(tmp_path: Path) -> None:
-    """AC-3: Insufficient or invalid CSV exits non-zero with concise stderr message."""
+    """Insufficient or invalid CSV exits non-zero with concise stderr message."""
     csv_path = tmp_path / "short.csv"
     csv_path.write_text("Date,Close\n2025-01-02,150.10\n", encoding="utf-8")
     stdout = io.StringIO()
@@ -70,22 +178,44 @@ def test_invalid_history_cli_error(tmp_path: Path) -> None:
     assert "Traceback" not in err_text
 
 
-def test_missing_input_arg_fails() -> None:
-    """AC-3: Omitting required --input fails cleanly via CLI without silent synthetic fallback."""
+def test_missing_ticker_arg_fails() -> None:
+    """Omitting required --ticker fails cleanly via stock-pred CLI without traceback."""
     stock_pred = Path(sys.executable).parent / "stock-pred"
     proc = subprocess.run(
-        [str(stock_pred), "--ticker", "AAPL"],
+        [str(stock_pred)],
         capture_output=True,
         text=True,
         check=False,
     )
     assert proc.returncode != 0
-    assert "--input" in proc.stderr
+    assert "--ticker" in proc.stderr
     assert "Traceback" not in proc.stderr
 
 
+def test_cli_provider_failure_concise_stderr() -> None:
+    """AC-5: Provider fetch failure prints concise Error on stderr and exits non-zero."""
+    provider = _MockMarketProvider(fail=True)
+    stdout = io.StringIO()
+    stderr = io.StringIO()
+
+    code = run(
+        ["--ticker", "AAPL"],
+        stdout=stdout,
+        stderr=stderr,
+        provider=provider,
+        today_utc=date(2026, 12, 12),
+    )
+
+    assert code != 0
+    assert stdout.getvalue() == ""
+    err_text = stderr.getvalue()
+    assert err_text.startswith("Error:")
+    assert "Simulated network outage" in err_text
+    assert "Traceback" not in err_text
+
+
 def test_cli_writes_deterministic_json(tmp_path: Path) -> None:
-    """AC-4: Identical CLI inputs produce byte-identical JSON output files."""
+    """Identical CLI inputs produce byte-identical JSON output files."""
     csv_path = _write_sample_csv(tmp_path / "nvda.csv")
     json_a = tmp_path / "out_a.json"
     json_b = tmp_path / "out_b.json"
@@ -113,7 +243,7 @@ def test_cli_writes_deterministic_json(tmp_path: Path) -> None:
 
 
 def test_output_path_traversal_cli_error(tmp_path: Path) -> None:
-    """AC-5: Directory traversal ('..') in --output-json fails before writing any file."""
+    """Directory traversal ('..') in --output-json fails before writing any file."""
     csv_path = _write_sample_csv(tmp_path / "aapl.csv")
     unsafe_target = tmp_path / "nested" / ".." / "leak.json"
     stdout = io.StringIO()
@@ -135,6 +265,29 @@ def test_output_path_traversal_cli_error(tmp_path: Path) -> None:
     assert code != 0
     assert stdout.getvalue() == ""
     assert not (tmp_path / "leak.json").exists()
+    err_text = stderr.getvalue()
+    assert err_text.startswith("Error:")
+    assert "Traceback" not in err_text
+
+
+def test_cli_cache_dir_traversal_error(tmp_path: Path) -> None:
+    """AC-7: Directory traversal ('..') in --cache-dir fails before calling provider or writing."""
+    unsafe_cache = tmp_path / "nested" / ".." / "escape_cache"
+    provider = _MockMarketProvider(rows=505)
+    stdout = io.StringIO()
+    stderr = io.StringIO()
+
+    code = run(
+        ["--ticker", "AAPL", "--cache-dir", str(unsafe_cache)],
+        stdout=stdout,
+        stderr=stderr,
+        provider=provider,
+        today_utc=date(2026, 12, 12),
+    )
+
+    assert code != 0
+    assert provider.calls == 0
+    assert not (tmp_path / "escape_cache").exists()
     err_text = stderr.getvalue()
     assert err_text.startswith("Error:")
     assert "Traceback" not in err_text
