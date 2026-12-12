@@ -135,7 +135,7 @@ def evaluate_and_forecast(
         selected_model=selected_entry.model_name,
         predicted_close=selected_entry.predicted_next_close,
         split_sizes=(split.train_size, split.val_size, split.test_size),
-        feature_groups=dataset.feature_groups,
+        feature_groups=tuple(dict.fromkeys(dataset.feature_groups)),
         test_dates=test_dates,
         test_actuals=y_test,
         models=tuple(entries),

@@ -102,14 +102,22 @@ def test_valid_ticker_produces_naive_forecast(tmp_path: Path) -> None:
 
 
 def test_cli_default_yfinance_ingestion_without_input(tmp_path: Path) -> None:
-    """AC-1: Omitting --input invokes provider ingestion and prints NaiveBaseline output."""
+    """AC-4: Default CLI without --input runs 70/15/15 evaluation and multi-model output."""
     provider = _MockMarketProvider(rows=505)
     out_json = tmp_path / "forecast.json"
+    out_csv = tmp_path / "trajectories.csv"
     stdout = io.StringIO()
     stderr = io.StringIO()
 
     code = run(
-        ["--ticker", "AAPL", "--output-json", str(out_json)],
+        [
+            "--ticker",
+            "AAPL",
+            "--output-json",
+            str(out_json),
+            "--output-csv",
+            str(out_csv),
+        ],
         stdout=stdout,
         stderr=stderr,
         provider=provider,
@@ -119,13 +127,70 @@ def test_cli_default_yfinance_ingestion_without_input(tmp_path: Path) -> None:
     assert code == 0
     assert provider.calls == 1
     assert stderr.getvalue() == ""
-    expected_close = 180.5 + 504 * 0.1
-    assert "Ticker: AAPL" in stdout.getvalue()
-    assert f"Predicted next close: {expected_close:.2f}" in stdout.getvalue()
+    out_text = stdout.getvalue()
+    assert "Ticker: AAPL" in out_text
+    assert "NaiveBaseline:" in out_text
+    assert "Ridge:" in out_text
+    assert "HistGradientBoostingRegressor:" in out_text
+    assert DISCLAIMER in out_text
+
     payload = json.loads(out_json.read_text(encoding="utf-8"))
     assert payload["ticker"] == "AAPL"
-    assert payload["predicted_close"] == pytest.approx(round(expected_close, 2))
     assert payload["notice"] == DISCLAIMER
+    assert payload["disclaimer"] == DISCLAIMER
+    assert payload["selected_model"] in {
+        "NaiveBaseline",
+        "Ridge",
+        "HistGradientBoostingRegressor",
+    }
+    assert payload["model_name"] == payload["selected_model"]
+    assert payload["predicted_close"] == pytest.approx(
+        payload["models"][payload["selected_model"]]["predicted_next_close"]
+    )
+    assert sum(payload["split_sizes"].values()) == 455
+    assert out_csv.is_file()
+
+
+def test_cli_feature_groups_ablation_and_input_override(tmp_path: Path) -> None:
+    """AC-4: --feature-groups filters groups cleanly while --input preserves Spec 0001 CSV mode."""
+    provider = _MockMarketProvider(rows=505)
+    out_json = tmp_path / "ablation.json"
+    stdout = io.StringIO()
+    stderr = io.StringIO()
+
+    code = run(
+        [
+            "--ticker",
+            "AAPL",
+            "--feature-groups",
+            "technical,macro",
+            "--output-json",
+            str(out_json),
+        ],
+        stdout=stdout,
+        stderr=stderr,
+        provider=provider,
+        today_utc=date(2026, 12, 12),
+    )
+
+    assert code == 0
+    assert "Feature groups: technical, macro" in stdout.getvalue()
+    payload = json.loads(out_json.read_text(encoding="utf-8"))
+    assert payload["feature_groups"] == ["technical", "macro"]
+
+    csv_path = _write_sample_csv(tmp_path / "csv_override.csv")
+    csv_json = tmp_path / "csv_override.json"
+    csv_stdout = io.StringIO()
+    code_csv = run(
+        ["--ticker", "MSFT", "--input", str(csv_path), "--output-json", str(csv_json)],
+        stdout=csv_stdout,
+        stderr=io.StringIO(),
+        provider=provider,
+    )
+    assert code_csv == 0
+    assert provider.calls == 1
+    assert "Model: NaiveBaseline" in csv_stdout.getvalue()
+    assert json.loads(csv_json.read_text(encoding="utf-8"))["model_name"] == "NaiveBaseline"
 
 
 def test_cli_input_csv_override_skips_provider(tmp_path: Path) -> None:
@@ -291,3 +356,64 @@ def test_cli_cache_dir_traversal_error(tmp_path: Path) -> None:
     err_text = stderr.getvalue()
     assert err_text.startswith("Error:")
     assert "Traceback" not in err_text
+
+
+def test_cli_rejects_invalid_model_eval_or_output_inputs(tmp_path: Path) -> None:
+    """AC-6: Invalid --feature-groups, --output-csv misuse, and short history fail fast."""
+    provider = _MockMarketProvider(rows=505)
+
+    # 1. Unknown feature group fails before hitting provider
+    err_group = io.StringIO()
+    code_group = run(
+        ["--ticker", "AAPL", "--feature-groups", "technical,sentiment"],
+        stdout=io.StringIO(),
+        stderr=err_group,
+        provider=provider,
+        today_utc=date(2026, 12, 12),
+    )
+    assert code_group != 0
+    assert provider.calls == 0
+    assert err_group.getvalue().startswith("Error:")
+    assert "Traceback" not in err_group.getvalue()
+
+    # 2. Traversal in --output-csv fails before hitting provider
+    unsafe_csv = tmp_path / "nested" / ".." / "escape.csv"
+    err_csv = io.StringIO()
+    code_csv = run(
+        ["--ticker", "AAPL", "--output-csv", str(unsafe_csv)],
+        stdout=io.StringIO(),
+        stderr=err_csv,
+        provider=provider,
+        today_utc=date(2026, 12, 12),
+    )
+    assert code_csv != 0
+    assert provider.calls == 0
+    assert not (tmp_path / "escape.csv").exists()
+    assert err_csv.getvalue().startswith("Error:")
+
+    # 3. --output-csv rejected when --input is used
+    csv_in = _write_sample_csv(tmp_path / "in.csv")
+    err_combo = io.StringIO()
+    code_combo = run(
+        ["--ticker", "AAPL", "--input", str(csv_in), "--output-csv", str(tmp_path / "ok.csv")],
+        stdout=io.StringIO(),
+        stderr=err_combo,
+        provider=provider,
+    )
+    assert code_combo != 0
+    assert not (tmp_path / "ok.csv").exists()
+    assert err_combo.getvalue().startswith("Error:")
+
+    # 4. Short history (54 OHLCV rows -> 4 supervised rows < 7 required) fails fast
+    short_provider = _MockMarketProvider(rows=54)
+    err_short = io.StringIO()
+    code_short = run(
+        ["--ticker", "AAPL"],
+        stdout=io.StringIO(),
+        stderr=err_short,
+        provider=short_provider,
+        today_utc=date(2026, 12, 12),
+    )
+    assert code_short != 0
+    assert err_short.getvalue().startswith("Error:")
+    assert "Traceback" not in err_short.getvalue()

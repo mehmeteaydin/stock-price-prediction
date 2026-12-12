@@ -180,5 +180,16 @@ def test_end_to_end_mocked_three_year_ingestion_and_cache(tmp_path: Path) -> Non
     assert fake_yf.download_calls == 10
     payload = json.loads(out_refresh.read_text(encoding="utf-8"))
     assert payload["ticker"] == "AAPL"
-    assert payload["model_name"] == "NaiveBaseline"
+    assert payload["selected_model"] in {
+        "NaiveBaseline",
+        "Ridge",
+        "HistGradientBoostingRegressor",
+    }
+    assert payload["model_name"] == payload["selected_model"]
+    assert set(payload["models"].keys()) == {
+        "NaiveBaseline",
+        "Ridge",
+        "HistGradientBoostingRegressor",
+    }
     assert payload["notice"] == DISCLAIMER
+    assert payload["disclaimer"] == DISCLAIMER
