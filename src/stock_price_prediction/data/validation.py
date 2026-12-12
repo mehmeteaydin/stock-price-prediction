@@ -57,7 +57,9 @@ def align_macro_forward_only(
     prev_target: date | None = None
     for target in trading_dates:
         if prev_target is not None and target <= prev_target:
-            raise DataValidationError("Target trading dates for alignment must be strictly ascending.")
+            raise DataValidationError(
+                "Target trading dates for alignment must be strictly ascending."
+            )
         prev_target = target
 
     aligned: list[float | None] = []
