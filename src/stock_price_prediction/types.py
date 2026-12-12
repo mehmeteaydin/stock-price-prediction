@@ -78,3 +78,28 @@ class ForecastResult:
     last_close: float
     predicted_close: float
     model_name: str
+
+
+@dataclass(frozen=True, slots=True)
+class FeatureMatrix:
+    """Leak-free engineered feature rows paired with explicit group metadata."""
+
+    ticker: str
+    trading_dates: tuple[date, ...]
+    feature_names: tuple[str, ...]
+    feature_groups: tuple[str, ...]
+    rows: tuple[tuple[float, ...], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class SupervisedDataset:
+    """Supervised t -> Close[t+1] dataset plus the latest day T inference row."""
+
+    ticker: str
+    trading_dates: tuple[date, ...]
+    feature_names: tuple[str, ...]
+    feature_groups: tuple[str, ...]
+    features: tuple[tuple[float, ...], ...]
+    targets: tuple[float, ...]
+    inference_date: date
+    inference_features: tuple[float, ...]
