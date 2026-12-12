@@ -21,6 +21,55 @@ class PriceSeries:
 
 
 @dataclass(frozen=True, slots=True)
+class OHLCVRecord:
+    """Single validated daily split/dividend-adjusted OHLCV bar."""
+
+    trading_date: date
+    open: float
+    high: float
+    low: float
+    close: float
+    volume: float
+
+
+@dataclass(frozen=True, slots=True)
+class QuarterlyStatementSnapshot:
+    """Dated historical quarterly financial statement metrics."""
+
+    statement_name: str
+    period_end: date
+    metrics: tuple[tuple[str, float], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class MacroSeries:
+    """Ordered daily close series for a single macroeconomic proxy symbol."""
+
+    symbol: str
+    records: tuple[PriceRecord, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class MarketDataset:
+    """Validated 3-year market, fundamental, and macro dataset for one ticker."""
+
+    ticker: str
+    ohlcv: tuple[OHLCVRecord, ...]
+    quarterly_statements: tuple[QuarterlyStatementSnapshot, ...]
+    macro_series: tuple[MacroSeries, ...]
+    fetched_utc_date: date
+
+    def to_close_series(self) -> PriceSeries:
+        """Project daily OHLCV bars into a PriceSeries for closing-price models."""
+        return PriceSeries(
+            ticker=self.ticker,
+            records=tuple(
+                PriceRecord(trading_date=bar.trading_date, close=bar.close) for bar in self.ohlcv
+            ),
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class ForecastResult:
     """Next-trading-day closing price forecast produced by a model."""
 
