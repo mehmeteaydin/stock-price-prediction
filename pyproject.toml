@@ -11,6 +11,7 @@ requires-python = ">=3.13,<3.14"
 dependencies = [
   "numpy>=2.1",
   "pandas>=2.2",
+  "scikit-learn>=1.6",
   "yfinance>=0.2.50",
 ]
 
@@ -47,5 +48,5 @@ mypy_path = "src"
 packages = ["stock_price_prediction"]
 
 [[tool.mypy.overrides]]
-module = ["yfinance", "yfinance.*", "pandas", "pandas.*"]
+module = ["yfinance", "yfinance.*", "pandas", "pandas.*", "sklearn", "sklearn.*"]
 ignore_missing_imports = true
