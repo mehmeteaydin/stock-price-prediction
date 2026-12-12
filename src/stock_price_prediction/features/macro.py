@@ -43,12 +43,7 @@ def _diff_5d(values: Sequence[float], idx: int) -> float:
 
 
 def _return_5d(values: Sequence[float], idx: int) -> float:
-    if (
-        idx < 5
-        or math.isnan(values[idx])
-        or math.isnan(values[idx - 5])
-        or values[idx - 5] == 0.0
-    ):
+    if idx < 5 or math.isnan(values[idx]) or math.isnan(values[idx - 5]) or values[idx - 5] == 0.0:
         return math.nan
     return float((values[idx] / values[idx - 5]) - 1.0)
 

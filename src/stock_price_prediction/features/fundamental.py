@@ -109,20 +109,12 @@ def build_fundamental_features(
 
             rel_idx += 1
 
-        if (
-            latest_net_income is not None
-            and latest_revenue is not None
-            and latest_revenue != 0.0
-        ):
+        if latest_net_income is not None and latest_revenue is not None and latest_revenue != 0.0:
             net_margin = latest_net_income / latest_revenue
         else:
             net_margin = math.nan
 
-        if (
-            latest_revenue is not None
-            and prev_revenue is not None
-            and prev_revenue != 0.0
-        ):
+        if latest_revenue is not None and prev_revenue is not None and prev_revenue != 0.0:
             qoq_growth = (latest_revenue - prev_revenue) / abs(prev_revenue)
         else:
             qoq_growth = math.nan
