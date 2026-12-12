@@ -1,6 +1,6 @@
 # Spec 0002 — yfinance 3-Year Data Ingestion & Local Cache
 
-- Status: Draft
+- Status: Approved
 - Mode: lite
 - Plan: `specs/plans/0002-plan.md`
 - Self-critique: done
