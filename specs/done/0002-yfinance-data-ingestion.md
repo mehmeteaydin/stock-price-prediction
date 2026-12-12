@@ -1,6 +1,6 @@
 # Spec 0002 — yfinance 3-Year Data Ingestion & Local Cache
 
-- Status: In progress
+- Status: Shipped
 - Mode: lite
 - Plan: `specs/plans/0002-plan.md`
 - Self-critique: done
@@ -28,27 +28,27 @@ none — no user interface (CLI-only tool; command invocation, options, summary/
   - External paid data vendors or FRED API integration, multi-ticker portfolios, and web UI/API servers.
 
 ## Acceptance criteria
-- [ ] AC-1 — Invoking `stock-pred --ticker <TICKER>` without `--input` fetches the 3-year adjusted daily OHLCV, dated quarterly financials, and daily macro proxies (`^TNX`, `^VIX`, `^GSPC`, `DX-Y.NYB`) through the `data` boundary, outputs the deterministic `NaiveBaseline` summary (and optional JSON), and exits `0`.
-- [ ] AC-2 — Passing `--input <csv-path>` preserves Spec 0001 offline CSV behavior (`>= 2` ascending rows) without invoking the remote market-data provider.
-- [ ] AC-3 — Multi-level or raw column responses from `yfinance` are normalized to canonical ascending unique UTC daily trading dates with `auto_adjust=True`; empty responses, malformed/non-positive closes, duplicate/non-ascending dates, or primary histories below the 3-year minimum threshold fail fast with a concise `stderr` error (no stack trace) and non-zero exit code.
-- [ ] AC-4 — Historical quarterly financial ingestion uses dated quarterly statements only (never current-day snapshot `ticker.info` broadcast onto historical rows), and macro proxy alignment never back-fills from future dates.
-- [ ] AC-5 — Remote fetch failures (provider exception, empty primary series, or failed required macro proxy) fail fast with a concise `stderr` error (no stack trace) and non-zero exit code.
-- [ ] AC-6 — Specifying a valid cache directory writes the fetched market bundle on cache miss and reloads it identically on cache hit without calling the remote provider; passing the cache-refresh option bypasses the cached bundle and re-fetches.
-- [ ] AC-7 — Providing a cache directory path containing directory traversal (`..`) fails before creating or reading any cache file, prints a concise `stderr` error (no stack trace), and exits non-zero.
-- [ ] AC-8 — Architecture boundary tests confirm only `data` may import `yfinance`, and both `./scripts/check --fast` and `./scripts/check` (full, including offline end-to-end mocked ingestion + caching integration test) pass 100% offline with `Residue: clean (fast + full)`.
+- [x] AC-1 — Invoking `stock-pred --ticker <TICKER>` without `--input` fetches the 3-year adjusted daily OHLCV, dated quarterly financials, and daily macro proxies (`^TNX`, `^VIX`, `^GSPC`, `DX-Y.NYB`) through the `data` boundary, outputs the deterministic `NaiveBaseline` summary (and optional JSON), and exits `0`.
+- [x] AC-2 — Passing `--input <csv-path>` preserves Spec 0001 offline CSV behavior (`>= 2` ascending rows) without invoking the remote market-data provider.
+- [x] AC-3 — Multi-level or raw column responses from `yfinance` are normalized to canonical ascending unique UTC daily trading dates with `auto_adjust=True`; empty responses, malformed/non-positive closes, duplicate/non-ascending dates, or primary histories below the 3-year minimum threshold fail fast with a concise `stderr` error (no stack trace) and non-zero exit code.
+- [x] AC-4 — Historical quarterly financial ingestion uses dated quarterly statements only (never current-day snapshot `ticker.info` broadcast onto historical rows), and macro proxy alignment never back-fills from future dates.
+- [x] AC-5 — Remote fetch failures (provider exception, empty primary series, or failed required macro proxy) fail fast with a concise `stderr` error (no stack trace) and non-zero exit code.
+- [x] AC-6 — Specifying a valid cache directory writes the fetched market bundle on cache miss and reloads it identically on cache hit without calling the remote provider; passing the cache-refresh option bypasses the cached bundle and re-fetches.
+- [x] AC-7 — Providing a cache directory path containing directory traversal (`..`) fails before creating or reading any cache file, prints a concise `stderr` error (no stack trace), and exits non-zero.
+- [x] AC-8 — Architecture boundary tests confirm only `data` may import `yfinance`, and both `./scripts/check --fast` and `./scripts/check` (full, including offline end-to-end mocked ingestion + caching integration test) pass 100% offline with `Residue: clean (fast + full)`.
 
 ## Definition of Done
-- [ ] Every acceptance criterion mapped to proof (test or reproducible observation)
-- [ ] `scripts/check` green
-- [ ] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
-- [ ] Docs / ADRs updated if behavior or architecture changed
-- [ ] Spec moved to `specs/done/` (it becomes immutable there)
+- [x] Every acceptance criterion mapped to proof (test or reproducible observation)
+- [x] `scripts/check` green
+- [x] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
+- [x] Docs / ADRs updated if behavior or architecture changed
+- [x] Spec moved to `specs/done/` (it becomes immutable there)
 
 ## Scorecard (fill at ship — honest numbers make the process improvable)
 | Metric | Value |
 |---|---|
-| Spec revisions | |
-| Fix rounds | |
-| Review findings: real / noise / deferred | |
-| Regressions introduced | |
-| Bugs escaped to production | |
+| Spec revisions | 0 |
+| Fix rounds | 0 |
+| Review findings: real / noise / deferred | 0 / 0 / 0 |
+| Regressions introduced | 0 |
+| Bugs escaped to production | 0 |
