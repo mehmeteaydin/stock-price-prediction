@@ -1,6 +1,6 @@
 # Spec 0003 — Technical, Fundamental, and Macroeconomic Feature Engineering
 
-- Status: In progress
+- Status: Shipped
 - Mode: lite
 - Plan: `specs/plans/0003-plan.md`
 - Self-critique: done
@@ -31,27 +31,27 @@ none — no user interface (pure domain feature engineering pipeline consumed by
   - External FRED macro series or live `yfinance` calls inside `features/`.
 
 ## Acceptance criteria
-- [ ] AC-1 — Technical indicator builder computes all specified backward-looking OHLCV indicators (lags, SMAs, returns, rolling volatility, RSI-14, MACD/signal, Bollinger position, volume ratio) with finite `float64` values after the warm-up window and labels every column under the `technical` feature group.
-- [ ] AC-2 — Fundamental indicator builder computes dated quarterly metrics/ratios strictly after the configured reporting lag, carries values forward only (never back-filling from future quarters), labels every column under the `fundamental` feature group, and handles partial statements deterministically.
-- [ ] AC-3 — Macroeconomic indicator builder aligns `^TNX`, `^VIX`, `^GSPC`, and `DX-Y.NYB` forward-only (never back-filling), computes daily levels and 5-day changes/returns, and labels every column under the `macro` feature group.
-- [ ] AC-4 — Anti-leakage perturbation proof: perturbing any primary OHLCV bar, quarterly statement, or macro observation at time `> t` produces bit-for-bit identical engineered feature values for every row at time `<= t`.
-- [ ] AC-5 — Dedicated target assembly pairs every post-warmup training/evaluation row `t` with exact `Close[t+1]`, excludes the final day `T` from supervised targets while returning `T`'s feature row separately for next-day inference, and preserves strictly ascending trading dates.
-- [ ] AC-6 — Invalid or insufficient inputs (empty dataset, too few rows to clear the technical warm-up window, or unknown feature-group names) fail fast with typed `StockPredictionError` (`DataValidationError` / `InsufficientHistoryError`).
-- [ ] AC-7 — Identical input datasets produce identical feature names, group metadata, feature matrices, target vectors, and inference feature rows across repeated runs.
-- [ ] AC-8 — Architecture boundary tests confirm `features/` has zero network/disk I/O, zero `yfinance` / `data` / `models` / `evaluation` / `reporting` / `cli` imports, and zero `.shift(-` or `.bfill(` inside feature builders; `./scripts/check --fast` and `./scripts/check` (including a full-only 756-day synthetic feature-pipeline integration test) pass offline with zero regressions.
+- [x] AC-1 — Technical indicator builder computes all specified backward-looking OHLCV indicators (lags, SMAs, returns, rolling volatility, RSI-14, MACD/signal, Bollinger position, volume ratio) with finite `float64` values after the warm-up window and labels every column under the `technical` feature group.
+- [x] AC-2 — Fundamental indicator builder computes dated quarterly metrics/ratios strictly after the configured reporting lag, carries values forward only (never back-filling from future quarters), labels every column under the `fundamental` feature group, and handles partial statements deterministically.
+- [x] AC-3 — Macroeconomic indicator builder aligns `^TNX`, `^VIX`, `^GSPC`, and `DX-Y.NYB` forward-only (never back-filling), computes daily levels and 5-day changes/returns, and labels every column under the `macro` feature group.
+- [x] AC-4 — Anti-leakage perturbation proof: perturbing any primary OHLCV bar, quarterly statement, or macro observation at time `> t` produces bit-for-bit identical engineered feature values for every row at time `<= t`.
+- [x] AC-5 — Dedicated target assembly pairs every post-warmup training/evaluation row `t` with exact `Close[t+1]`, excludes the final day `T` from supervised targets while returning `T`'s feature row separately for next-day inference, and preserves strictly ascending trading dates.
+- [x] AC-6 — Invalid or insufficient inputs (empty dataset, too few rows to clear the technical warm-up window, or unknown feature-group names) fail fast with typed `StockPredictionError` (`DataValidationError` / `InsufficientHistoryError`).
+- [x] AC-7 — Identical input datasets produce identical feature names, group metadata, feature matrices, target vectors, and inference feature rows across repeated runs.
+- [x] AC-8 — Architecture boundary tests confirm `features/` has zero network/disk I/O, zero `yfinance` / `data` / `models` / `evaluation` / `reporting` / `cli` imports, and zero `.shift(-` or `.bfill(` inside feature builders; `./scripts/check --fast` and `./scripts/check` (including a full-only 756-day synthetic feature-pipeline integration test) pass offline with zero regressions.
 
 ## Definition of Done
-- [ ] Every acceptance criterion mapped to proof (test or reproducible observation)
-- [ ] `scripts/check` green
-- [ ] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
-- [ ] Docs / ADRs updated if behavior or architecture changed
-- [ ] Spec moved to `specs/done/` (it becomes immutable there)
+- [x] Every acceptance criterion mapped to proof (test or reproducible observation)
+- [x] `scripts/check` green
+- [x] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
+- [x] Docs / ADRs updated if behavior or architecture changed
+- [x] Spec moved to `specs/done/` (it becomes immutable there)
 
 ## Scorecard (fill at ship — honest numbers make the process improvable)
 | Metric | Value |
 |---|---|
-| Spec revisions | |
-| Fix rounds | |
-| Review findings: real / noise / deferred | |
-| Regressions introduced | |
-| Bugs escaped to production | |
+| Spec revisions | 0 |
+| Fix rounds | 1 |
+| Review findings: real / noise / deferred | 1 / 0 / 0 |
+| Regressions introduced | 0 |
+| Bugs escaped to production | 0 |
