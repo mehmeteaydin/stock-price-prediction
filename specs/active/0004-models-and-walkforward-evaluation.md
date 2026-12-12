@@ -1,6 +1,6 @@
 # Spec 0004 — Ridge & HistGradientBoostingRegressor Models, 70/15/15 Evaluation, and CLI Integration
 
-- Status: Draft
+- Status: Approved
 - Mode: lite
 - Plan: `specs/plans/0004-plan.md`
 - Self-critique: done (all clarification questions resolved by human decision)
