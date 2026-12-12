@@ -1,39 +1,39 @@
 # Conventions
 
-> **Template — filled during bootstrap.** Only rules that are real: every rule here should be
-> either enforced by tooling (preferred) or checked in review. Aspirations don't belong here.
-
 ## Language
-<!-- Set at bootstrap (step 0) and mirrored in AGENTS.md. Changing it later is allowed — edit both
-     places; existing documents are not translated retroactively. -->
-- Chat language (interviews, sessions): <!-- e.g. Turkish -->
-- Document language (docs/, specs, plans, ADRs, review and verify reports): <!-- e.g. Turkish -->
+- Chat language (interviews, sessions): Turkish (`chat=tr`)
+- Document language (docs/, specs, plans, ADRs, review and verify reports): English (`docs=en`)
 - Always English (protocol, not prose): ANEW core files, template headings and field labels,
   `Status:` values (Draft / Approved / In progress / Shipped), `Approved by / on:`, `Source:`.
-- Code identifiers, branch names, commit messages: <!-- default English; decide consciously -->
-- Agent messages (handoff summaries, refusals, `Next:` lines): chat language; command names, file
+- Code identifiers, branch names, commit messages: English
+- Agent messages (handoff summaries, refusals, `Next:` lines): Turkish (`chat=tr`); command names, file
   paths and protocol fields verbatim.
 
 ## Language & framework versions
-<!-- Pin what matters. -->
+- Runtime: Python `3.13` (`>=3.13,<3.14`), managed with `uv` (`uv.lock` committed once the walking skeleton creates `pyproject.toml`).
+- Core libraries: `pandas`, `numpy`, `scikit-learn` (`Ridge`, `HistGradientBoostingRegressor`), `yfinance`, `matplotlib`.
+- Quality & test tooling: `ruff`, `mypy`, `pytest`.
 
 ## Naming
-<!-- Files, types, tests, branches — whatever the team must keep consistent. -->
+- Follow PEP 8: `snake_case` for modules, functions, and variables; `PascalCase` for classes, DTOs, and exceptions; `UPPER_SNAKE_CASE` for constants.
+- Source layout: `src/stock_price_prediction/<module>/` (`data`, `features`, `models`, `evaluation`, `reporting`, `cli`).
+- Tests layout: `tests/` mirroring modules (`test_<module>.py`, e.g., `test_features.py`, `test_anti_leakage.py`); full-only integration suites marked with `@pytest.mark.slow`.
+- Branches & commits: per `docs/git.md`.
 
 ## Error handling
-<!-- The one blessed pattern. What never leaks to users. -->
+- Single typed exception hierarchy rooted at `StockPredictionError`: `DataFetchError`, `DataValidationError`, `InsufficientHistoryError`, and `ReportingError`.
+- `cli` catches `StockPredictionError`, prints a concise actionable message to `stderr` (never raw tracebacks for expected failures), and exits with a non-zero status code.
 
 ## Data rules
-<!-- e.g. money/percentages use decimal types; timestamps are UTC; IDs are ... -->
+- Prices, engineered features, and evaluation metrics use `float64` (`numpy`/`pandas`); round to 2 decimal places only at presentation/reporting boundaries.
+- Daily trading dates are normalized at the `data` boundary to timezone-naive UTC-normalized ascending unique dates.
+- Stochastic estimators and synthetic test generators always take an explicit `random_state` (default `42`).
 
 ## Known traps
-<!-- Starts empty. One line per trap of this stack that a builder can know up front:
-     "<trap> — <what to do instead> — from <spec/finding>". A line is added when triage marks a
-     finding real and the reviewer says a build-time rule would have caught it; the human
-     approves it at triage as Amendment A-n and the Developer writes it in the fix round.
-     Builders read this section before the first plan step.
-     A trap that tooling can catch moves to "Enforced by tooling" instead. -->
+- `yfinance` `yf.download` returns MultiIndex columns in recent releases — flatten and validate canonical OHLCV columns explicitly in `data` — from bootstrap.
+- Tree regressors (`HistGradientBoostingRegressor`) cannot extrapolate beyond the maximum historical training price — always evaluate and plot alongside `Ridge` and `NaiveBaseline` — from bootstrap.
+- `matplotlib` opens interactive GUI windows on macOS unless forced headless — set `MPLBACKEND=Agg` / `matplotlib.use("Agg")` in `reporting` and test harnesses — from bootstrap.
+- `yfinance` `ticker.info` returns current-day snapshot fundamentals only — never broadcast onto historical rows; use dated quarterly statements with reporting-lag forward-fill — from bootstrap.
 
 ## Enforced by tooling
-<!-- List what the compiler/linter/analyzers already enforce, so review doesn't re-litigate it.
-Wire new rules into `scripts/check` whenever possible — prose is advice, tooling is law. -->
+- Planned for `scripts/check.conf` (activated in the walking skeleton): `ruff check`, `ruff format --check`, `mypy`, and `pytest` (unit, anti-leakage, and AST/import-boundary tests in `[fast]`; slow walk-forward & chart integration tests in `full`).
