@@ -419,20 +419,26 @@ def test_cli_rejects_invalid_model_eval_or_output_inputs(tmp_path: Path) -> None
     assert "Traceback" not in err_short.getvalue()
 
 
-def test_cli_charts_dir_writes_both_pngs_and_omitting_writes_none(tmp_path: Path) -> None:
+def test_cli_charts_dir_writes_both_pngs_and_omitting_writes_none(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """AC-3: --charts-dir creates ticker-prefixed PNGs and prints paths; omitting writes none."""
     provider = _MockMarketProvider(rows=505)
     no_chart_dir = tmp_path / "no_charts"
     no_chart_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.chdir(no_chart_dir)
+    plain_stdout = io.StringIO()
     code_plain = run(
         ["--ticker", "AAPL"],
-        stdout=io.StringIO(),
+        stdout=plain_stdout,
         stderr=io.StringIO(),
         provider=provider,
         today_utc=date(2026, 12, 12),
     )
     assert code_plain == 0
-    assert list(no_chart_dir.glob("*.png")) == []
+    assert "Charts:" not in plain_stdout.getvalue()
+    assert list(no_chart_dir.rglob("*.png")) == []
 
     charts_dir = tmp_path / "charts_out"
     stdout = io.StringIO()
