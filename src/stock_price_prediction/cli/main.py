@@ -18,9 +18,12 @@ from stock_price_prediction.evaluation import evaluate_and_forecast
 from stock_price_prediction.features import VALID_FEATURE_GROUPS, build_supervised_dataset
 from stock_price_prediction.models import NaiveBaseline
 from stock_price_prediction.reporting import (
+    ChartPaths,
     format_comparison_summary,
     format_summary,
+    validate_charts_dir,
     validate_output_path,
+    write_comparison_charts,
     write_comparison_csv_report,
     write_comparison_json_report,
     write_json_report,
@@ -69,6 +72,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional file path for out-of-sample Test predictions CSV output.",
     )
+    parser.add_argument(
+        "--charts-dir",
+        default=None,
+        help="Optional directory for headless PNG model comparison charts.",
+    )
     return parser
 
 
@@ -109,6 +117,10 @@ def run(
         if args.output_csv is not None:
             csv_output_path = validate_output_path(Path(args.output_csv))
 
+        charts_dir: Path | None = None
+        if args.charts_dir is not None:
+            charts_dir = validate_charts_dir(Path(args.charts_dir))
+
         cache_dir: Path | None = None
         if args.cache_dir is not None:
             cache_dir = validate_cache_dir(Path(args.cache_dir))
@@ -117,6 +129,10 @@ def run(
             if csv_output_path is not None:
                 raise DataValidationError(
                     "--output-csv is only supported on multi-model runs without --input."
+                )
+            if charts_dir is not None:
+                raise DataValidationError(
+                    "--charts-dir is only supported on multi-model runs without --input."
                 )
             series = load_close_csv(Path(args.input), args.ticker)
             model = NaiveBaseline().fit(series)
@@ -147,7 +163,10 @@ def run(
                 write_comparison_json_report(report, json_output_path)
             if csv_output_path is not None:
                 write_comparison_csv_report(report, csv_output_path)
-            out.write(format_comparison_summary(report))
+            chart_paths: ChartPaths | None = None
+            if charts_dir is not None:
+                chart_paths = write_comparison_charts(report, charts_dir)
+            out.write(format_comparison_summary(report, chart_paths=chart_paths))
     except StockPredictionError as exc:
         err.write(f"Error: {exc}\n")
         return 1

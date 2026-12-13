@@ -14,3 +14,5 @@ fix-2 lands here with `Deferred by: auto`). Nothing lands here without that deci
   — Recommendation: <the reviewer's action> — Deferred by: <name, or auto>, <YYYY-MM-DD>, <why>
   A decision deferred at bootstrap (its REPORT) uses Source: bootstrap <YYYY-MM-DD>.
 -->
+
+- **B-1** — AST `ImportFrom` helper ignores `from pkg import submod` form (e.g., `from matplotlib import pyplot`) — Source: spec 0005, review round 1 (`tests/test_architecture_boundaries.py:73-74`) — Severity: Low — Recommendation: record `f"{node.module}.{alias.name}"` in `_imported_targets` — Deferred by: auto, 2026-12-13, current `reporting/` code only imports `Figure` and `FigureCanvasAgg` and runtime tests verify `matplotlib.pyplot` is absent from `sys.modules`
