@@ -3,6 +3,7 @@
 import csv
 import io
 import json
+from dataclasses import dataclass
 from pathlib import Path
 
 from stock_price_prediction.errors import ReportingError
@@ -13,6 +14,14 @@ from stock_price_prediction.types import (
 )
 
 DISCLAIMER: str = "Informational/research forecast only — not financial advice."
+
+
+@dataclass(frozen=True, slots=True)
+class ChartPaths:
+    """File paths for rendered multi-model comparison PNG charts."""
+
+    actual_vs_predicted: Path
+    metric_comparison: Path
 
 
 def validate_output_path(output_path: Path) -> Path:
@@ -79,7 +88,11 @@ def write_json_report(result: ForecastResult, output_path: Path) -> Path:
     return _write_validated_text(format_json(result), output_path, label="JSON report")
 
 
-def format_comparison_summary(report: MultiModelForecastReport) -> str:
+def format_comparison_summary(
+    report: MultiModelForecastReport,
+    *,
+    chart_paths: ChartPaths | None = None,
+) -> str:
     """Format deterministic 70/15/15 model comparison metrics and next-day forecasts."""
     train_size, val_size, test_size = report.split_sizes
     lines = [
@@ -102,6 +115,12 @@ def format_comparison_summary(report: MultiModelForecastReport) -> str:
             f"Test(MAE={t.mae:.4f}, RMSE={t.rmse:.4f}, MAPE={t.mape:.2f}%, "
             f"DirAcc={t.directional_accuracy:.2%}) | "
             f"Next={entry.predicted_next_close:.2f}"
+        )
+    if chart_paths is not None:
+        lines.append(
+            "Charts: "
+            f"actual_vs_predicted={chart_paths.actual_vs_predicted}, "
+            f"metric_comparison={chart_paths.metric_comparison}"
         )
     lines.append(f"Notice: {DISCLAIMER}")
     return "\n".join(lines) + "\n"
