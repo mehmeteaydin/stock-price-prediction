@@ -1,6 +1,6 @@
 # Spec 0005 — Headless Matplotlib Model Comparison Charts
 
-- Status: Approved
+- Status: In progress
 - Mode: lite
 - Plan: `specs/plans/0005-plan.md`
 - Self-critique: done (all clarification questions resolved by human decision)
