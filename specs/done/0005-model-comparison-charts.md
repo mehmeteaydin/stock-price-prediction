@@ -1,6 +1,6 @@
 # Spec 0005 — Headless Matplotlib Model Comparison Charts
 
-- Status: In progress
+- Status: Shipped
 - Mode: lite
 - Plan: `specs/plans/0005-plan.md`
 - Self-critique: done (all clarification questions resolved by human decision)
@@ -30,20 +30,20 @@ none — no user interface (CLI-only tool; chart generation option, file outputs
 - **Out of scope:** Interactive charts (Plotly/HTML), GUI windows (`plt.show()`), candlestick/feature-importance/residual diagnostics, and multi-ticker chart overlays.
 
 ## Acceptance criteria
-- [ ] AC-1 — Rendering the actual-vs-predicted chart produces a valid, non-empty PNG offline via headless OOP `Figure`/`FigureCanvasAgg` (`Agg`), containing Test actuals and predictions for `NaiveBaseline`, `Ridge`, and `HistGradientBoostingRegressor` plus `BR-8` non-advisory caption.
-- [ ] AC-2 — Rendering the metric comparison chart produces a valid, non-empty PNG offline via headless OOP `Figure`/`FigureCanvasAgg`, comparing strictly out-of-sample Test `MAE`, `RMSE`, `MAPE (%)`, and `Directional Accuracy (%)` across all three models in a 2x2 subplot layout benchmarked against `NaiveBaseline`.
-- [ ] AC-3 — `stock-pred --ticker <TICKER> --charts-dir <dir>` creates safe missing directories, writes `<ticker_lower>_actual_vs_predicted.png` and `<ticker_lower>_metric_comparison.png`, prints summary + chart paths + `BR-8` disclaimer, and exits `0`; omitting `--charts-dir` produces no PNG files.
-- [ ] AC-4 — Unsafe `--charts-dir` (`..` traversal, empty path, or existing regular file), combining `--charts-dir` with `--input`, and empty/mismatched `MultiModelForecastReport` series fail fast before ingestion/writing with typed `StockPredictionError`, concise `stderr` (`Error: ...`, zero traceback), and non-zero exit code.
-- [ ] AC-5 — Reproducibility & architectural isolation: identical `MultiModelForecastReport` inputs produce byte-identical PNG renders (`Agg` canvas dimensions and reproducible file bytes) with no leaked global `pyplot` state; AST boundary tests confirm `reporting/` never imports `models/`, `data/`, `cli/`, `yfinance`, or `matplotlib.pyplot`.
-- [ ] AC-6 — `matplotlib` is declared in `pyproject.toml`, pinned in `uv.lock`, and executes cleanly without GUI/display libraries in CI and local headless runs.
-- [ ] AC-7 — `./scripts/check --fast` and `./scripts/check` (including a full-only 756-day offline end-to-end CLI integration test generating both comparison PNGs) pass offline with `Residue: clean (fast + full)`.
+- [x] AC-1 — Rendering the actual-vs-predicted chart produces a valid, non-empty PNG offline via headless OOP `Figure`/`FigureCanvasAgg` (`Agg`), containing Test actuals and predictions for `NaiveBaseline`, `Ridge`, and `HistGradientBoostingRegressor` plus `BR-8` non-advisory caption.
+- [x] AC-2 — Rendering the metric comparison chart produces a valid, non-empty PNG offline via headless OOP `Figure`/`FigureCanvasAgg`, comparing strictly out-of-sample Test `MAE`, `RMSE`, `MAPE (%)`, and `Directional Accuracy (%)` across all three models in a 2x2 subplot layout benchmarked against `NaiveBaseline`.
+- [x] AC-3 — `stock-pred --ticker <TICKER> --charts-dir <dir>` creates safe missing directories, writes `<ticker_lower>_actual_vs_predicted.png` and `<ticker_lower>_metric_comparison.png`, prints summary + chart paths + `BR-8` disclaimer, and exits `0`; omitting `--charts-dir` produces no PNG files.
+- [x] AC-4 — Unsafe `--charts-dir` (`..` traversal, empty path, or existing regular file), combining `--charts-dir` with `--input`, and empty/mismatched `MultiModelForecastReport` series fail fast before ingestion/writing with typed `StockPredictionError`, concise `stderr` (`Error: ...`, zero traceback), and non-zero exit code.
+- [x] AC-5 — Reproducibility & architectural isolation: identical `MultiModelForecastReport` inputs produce byte-identical PNG renders (`Agg` canvas dimensions and reproducible file bytes) with no leaked global `pyplot` state; AST boundary tests confirm `reporting/` never imports `models/`, `data/`, `cli/`, `yfinance`, or `matplotlib.pyplot`.
+- [x] AC-6 — `matplotlib` is declared in `pyproject.toml`, pinned in `uv.lock`, and executes cleanly without GUI/display libraries in CI and local headless runs.
+- [x] AC-7 — `./scripts/check --fast` and `./scripts/check` (including a full-only 756-day offline end-to-end CLI integration test generating both comparison PNGs) pass offline with `Residue: clean (fast + full)`.
 
 ## Definition of Done
-- [ ] Every acceptance criterion mapped to proof (test or reproducible observation)
-- [ ] `scripts/check` green
-- [ ] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
-- [ ] Docs / ADRs updated if behavior or architecture changed
-- [ ] Spec moved to `specs/done/` (it becomes immutable there)
+- [x] Every acceptance criterion mapped to proof (test or reproducible observation)
+- [x] `scripts/check` green
+- [x] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
+- [x] Docs / ADRs updated if behavior or architecture changed
+- [x] Spec moved to `specs/done/` (it becomes immutable there)
 
 ## Scorecard (fill at ship — honest numbers make the process improvable)
 | Metric | Value |
