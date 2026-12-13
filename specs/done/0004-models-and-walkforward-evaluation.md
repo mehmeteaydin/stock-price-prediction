@@ -1,6 +1,6 @@
 # Spec 0004 — Ridge & HistGradientBoostingRegressor Models, 70/15/15 Evaluation, and CLI Integration
 
-- Status: In progress
+- Status: Shipped
 - Mode: lite
 - Plan: `specs/plans/0004-plan.md`
 - Self-critique: done (all clarification questions resolved by human decision)
@@ -36,21 +36,21 @@ none — no user interface (CLI-only tool; command options, multi-model comparis
   - Hyperparameter grid search / AutoML, expanding walk-forward cross-validation, deep learning (LSTM/transformers), multi-ticker portfolios, web UI/API, and trade execution.
 
 ## Acceptance criteria
-- [ ] AC-1 — `NaiveBaseline`, `Ridge`, and `HistGradientBoostingRegressor` fit deterministically (fixed `random_state`) on `SupervisedDataset` rows, handle `NaN` pre-first-quarter fundamental features cleanly without errors, and produce finite next-day closing price forecasts from the inference row.
-- [ ] AC-2 — Chronological `70/15/15` evaluation splits supervised rows strictly in time order (never shuffled) into contiguous Train (`70%`), Validation (`15%`), and Test (`15%`) windows, selects the lowest Validation `MAE` model strictly on Train→Validation without touching Test, refits on Train+Validation (`85%`), evaluates all three models on identical out-of-sample Test dates, and computes exact `MAE`, `RMSE`, `MAPE`, and directional accuracy side by side with `NaiveBaseline`.
-- [ ] AC-3 — Zero preprocessing leakage proof: perturbing Validation/Test feature rows or targets produces bit-for-bit identical Train-fit imputer/scaler statistics and predictions, and perturbing Test rows/targets produces bit-for-bit identical Validation metrics and Train+Validation imputer/scaler statistics.
-- [ ] AC-4 — Default `stock-pred --ticker <TICKER>` (without `--input`) executes ingestion, feature engineering (honoring `--feature-groups`, default `technical,fundamental,macro`), `70/15/15` evaluation, and multi-model next-day forecasting, prints all three models' Validation/Test metrics and forecasts plus the `BR-8` disclaimer to `stdout`, and exits `0`; `--input <csv-path>` preserves Spec 0001 CSV behavior (`>= 2` rows, `NaiveBaseline`).
-- [ ] AC-5 — `--output-json` writes deterministic JSON containing backward-compatible top-level forecast fields (lowest Validation `MAE` model) plus `split_sizes`, `feature_groups`, and all three models' forecasts and Validation/Test metrics; optional `--output-csv` writes deterministic Test out-of-sample actual vs. predicted rows across all three models and rejects directory traversal (`..`) before writing.
-- [ ] AC-6 — Invalid evaluation/CLI inputs (e.g., invalid split ratios, insufficient rows for non-empty Train/Validation/Test splits, unknown `--feature-groups`, or unsafe `--output-json`/`--output-csv` path) fail fast with typed `StockPredictionError`, concise `stderr` output (no stack trace), and non-zero exit code.
-- [ ] AC-7 — Repeated runs on identical datasets with the same `random_state` produce identical Validation/Test metrics, out-of-sample Test trajectories, next-day forecasts, terminal summaries, and JSON/CSV files.
-- [ ] AC-8 — Architecture boundary tests confirm `models/` and `evaluation/` never import `yfinance` or forbidden sibling modules and `reporting/` never imports `models/`; `./scripts/check --fast` and `./scripts/check` (including a full-only 756-day offline end-to-end multi-model CLI + `70/15/15` integration test) pass offline with `Residue: clean (fast + full)`.
+- [x] AC-1 — `NaiveBaseline`, `Ridge`, and `HistGradientBoostingRegressor` fit deterministically (fixed `random_state`) on `SupervisedDataset` rows, handle `NaN` pre-first-quarter fundamental features cleanly without errors, and produce finite next-day closing price forecasts from the inference row.
+- [x] AC-2 — Chronological `70/15/15` evaluation splits supervised rows strictly in time order (never shuffled) into contiguous Train (`70%`), Validation (`15%`), and Test (`15%`) windows, selects the lowest Validation `MAE` model strictly on Train→Validation without touching Test, refits on Train+Validation (`85%`), evaluates all three models on identical out-of-sample Test dates, and computes exact `MAE`, `RMSE`, `MAPE`, and directional accuracy side by side with `NaiveBaseline`.
+- [x] AC-3 — Zero preprocessing leakage proof: perturbing Validation/Test feature rows or targets produces bit-for-bit identical Train-fit imputer/scaler statistics and predictions, and perturbing Test rows/targets produces bit-for-bit identical Validation metrics and Train+Validation imputer/scaler statistics.
+- [x] AC-4 — Default `stock-pred --ticker <TICKER>` (without `--input`) executes ingestion, feature engineering (honoring `--feature-groups`, default `technical,fundamental,macro`), `70/15/15` evaluation, and multi-model next-day forecasting, prints all three models' Validation/Test metrics and forecasts plus the `BR-8` disclaimer to `stdout`, and exits `0`; `--input <csv-path>` preserves Spec 0001 CSV behavior (`>= 2` rows, `NaiveBaseline`).
+- [x] AC-5 — `--output-json` writes deterministic JSON containing backward-compatible top-level forecast fields (lowest Validation `MAE` model) plus `split_sizes`, `feature_groups`, and all three models' forecasts and Validation/Test metrics; optional `--output-csv` writes deterministic Test out-of-sample actual vs. predicted rows across all three models and rejects directory traversal (`..`) before writing.
+- [x] AC-6 — Invalid evaluation/CLI inputs (e.g., invalid split ratios, insufficient rows for non-empty Train/Validation/Test splits, unknown `--feature-groups`, or unsafe `--output-json`/`--output-csv` path) fail fast with typed `StockPredictionError`, concise `stderr` output (no stack trace), and non-zero exit code.
+- [x] AC-7 — Repeated runs on identical datasets with the same `random_state` produce identical Validation/Test metrics, out-of-sample Test trajectories, next-day forecasts, terminal summaries, and JSON/CSV files.
+- [x] AC-8 — Architecture boundary tests confirm `models/` and `evaluation/` never import `yfinance` or forbidden sibling modules and `reporting/` never imports `models/`; `./scripts/check --fast` and `./scripts/check` (including a full-only 756-day offline end-to-end multi-model CLI + `70/15/15` integration test) pass offline with `Residue: clean (fast + full)`.
 
 ## Definition of Done
-- [ ] Every acceptance criterion mapped to proof (test or reproducible observation)
-- [ ] `scripts/check` green
-- [ ] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
-- [ ] Docs / ADRs updated if behavior or architecture changed
-- [ ] Spec moved to `specs/done/` (it becomes immutable there)
+- [x] Every acceptance criterion mapped to proof (test or reproducible observation)
+- [x] `scripts/check` green
+- [x] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
+- [x] Docs / ADRs updated if behavior or architecture changed
+- [x] Spec moved to `specs/done/` (it becomes immutable there)
 
 ## Scorecard (fill at ship — honest numbers make the process improvable)
 | Metric | Value |
