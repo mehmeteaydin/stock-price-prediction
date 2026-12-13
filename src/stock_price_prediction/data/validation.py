@@ -1,8 +1,9 @@
-"""Boundary validation for stock tickers and local historical CSV inputs."""
+"""Boundary validation and leak-free alignment helpers for market data."""
 
 import csv
 import math
 import re
+from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
 
@@ -11,11 +12,13 @@ from stock_price_prediction.errors import (
     DataValidationError,
     InsufficientHistoryError,
 )
-from stock_price_prediction.types import PriceRecord, PriceSeries
+from stock_price_prediction.types import MacroSeries, PriceRecord, PriceSeries
 
 TICKER_PATTERN: re.Pattern[str] = re.compile(r"^[A-Z0-9.\-^=]{1,12}$")
 _ISO_DATE_PATTERN: re.Pattern[str] = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 MIN_TRADING_DAYS: int = 2
+MIN_YFINANCE_TRADING_DAYS: int = 500
+DEFAULT_MACRO_SYMBOLS: tuple[str, ...] = ("^TNX", "^VIX", "^GSPC", "DX-Y.NYB")
 
 
 def validate_ticker(ticker: str) -> str:
@@ -25,6 +28,50 @@ def validate_ticker(ticker: str) -> str:
             f"Invalid ticker '{ticker}'. Expected 1-12 uppercase characters matching [A-Z0-9.-^=]."
         )
     return ticker
+
+
+def validate_cache_dir(cache_dir: Path) -> Path:
+    """Reject empty cache paths, directory traversal ('..'), and non-directory files."""
+    raw = str(cache_dir).strip()
+    if not raw or raw == ".":
+        raise DataValidationError("Cache directory path must not be empty.")
+    if ".." in cache_dir.parts:
+        raise DataValidationError(
+            f"Unsafe cache directory '{cache_dir}': directory traversal ('..') is forbidden."
+        )
+    if cache_dir.exists() and not cache_dir.is_dir():
+        raise DataValidationError(
+            f"Cache directory '{cache_dir}' points to an existing non-directory file."
+        )
+    return cache_dir
+
+
+def align_macro_forward_only(
+    trading_dates: Sequence[date],
+    macro_series: MacroSeries,
+) -> tuple[float | None, ...]:
+    """Align macro observations to ascending trading dates using forward-fill only."""
+    if not trading_dates:
+        return ()
+
+    prev_target: date | None = None
+    for target in trading_dates:
+        if prev_target is not None and target <= prev_target:
+            raise DataValidationError(
+                "Target trading dates for alignment must be strictly ascending."
+            )
+        prev_target = target
+
+    aligned: list[float | None] = []
+    macro_records = macro_series.records
+    idx = 0
+    latest_value: float | None = None
+    for target_date in trading_dates:
+        while idx < len(macro_records) and macro_records[idx].trading_date <= target_date:
+            latest_value = macro_records[idx].close
+            idx += 1
+        aligned.append(latest_value)
+    return tuple(aligned)
 
 
 def load_close_csv(
