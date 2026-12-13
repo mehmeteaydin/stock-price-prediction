@@ -55,8 +55,8 @@ none — no user interface (CLI-only tool; command options, multi-model comparis
 ## Scorecard (fill at ship — honest numbers make the process improvable)
 | Metric | Value |
 |---|---|
-| Spec revisions | |
-| Fix rounds | |
-| Review findings: real / noise / deferred | |
-| Regressions introduced | |
-| Bugs escaped to production | |
+| Spec revisions | 1 |
+| Fix rounds | 0 |
+| Review findings: real / noise / deferred | 0 / 0 / 0 |
+| Regressions introduced | 0 |
+| Bugs escaped to production | 0 |
