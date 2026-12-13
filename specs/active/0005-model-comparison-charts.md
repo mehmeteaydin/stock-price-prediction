@@ -48,8 +48,8 @@ none — no user interface (CLI-only tool; chart generation option, file outputs
 ## Scorecard (fill at ship — honest numbers make the process improvable)
 | Metric | Value |
 |---|---|
-| Spec revisions | |
-| Fix rounds | |
-| Review findings: real / noise / deferred | |
-| Regressions introduced | |
-| Bugs escaped to production | |
+| Spec revisions | 1 |
+| Fix rounds | 1 |
+| Review findings: real / noise / deferred | 1 / 0 / 1 |
+| Regressions introduced | 0 |
+| Bugs escaped to production | 0 |
