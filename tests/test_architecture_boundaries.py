@@ -49,6 +49,7 @@ FORBIDDEN_BY_MODULE: dict[str, set[str]] = {
         "urllib",
         "http",
         "socket",
+        "matplotlib.pyplot",
         "stock_price_prediction.data",
         "stock_price_prediction.models",
         "stock_price_prediction.cli",

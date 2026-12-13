@@ -417,3 +417,97 @@ def test_cli_rejects_invalid_model_eval_or_output_inputs(tmp_path: Path) -> None
     assert code_short != 0
     assert err_short.getvalue().startswith("Error:")
     assert "Traceback" not in err_short.getvalue()
+
+
+def test_cli_charts_dir_writes_both_pngs_and_omitting_writes_none(tmp_path: Path) -> None:
+    """AC-3: --charts-dir creates ticker-prefixed PNGs and prints paths; omitting writes none."""
+    provider = _MockMarketProvider(rows=505)
+    no_chart_dir = tmp_path / "no_charts"
+    no_chart_dir.mkdir(parents=True, exist_ok=True)
+    code_plain = run(
+        ["--ticker", "AAPL"],
+        stdout=io.StringIO(),
+        stderr=io.StringIO(),
+        provider=provider,
+        today_utc=date(2026, 12, 12),
+    )
+    assert code_plain == 0
+    assert list(no_chart_dir.glob("*.png")) == []
+
+    charts_dir = tmp_path / "charts_out"
+    stdout = io.StringIO()
+    stderr = io.StringIO()
+    code_charts = run(
+        ["--ticker", "AAPL", "--charts-dir", str(charts_dir)],
+        stdout=stdout,
+        stderr=stderr,
+        provider=provider,
+        today_utc=date(2026, 12, 12),
+    )
+    assert code_charts == 0
+    assert stderr.getvalue() == ""
+    actual_png = charts_dir / "aapl_actual_vs_predicted.png"
+    metric_png = charts_dir / "aapl_metric_comparison.png"
+    assert actual_png.is_file()
+    assert metric_png.is_file()
+    assert actual_png.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+    assert metric_png.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+    out_text = stdout.getvalue()
+    assert "Charts:" in out_text
+    assert str(actual_png) in out_text
+    assert str(metric_png) in out_text
+    assert DISCLAIMER in out_text
+
+
+def test_cli_charts_dir_rejects_traversal_file_target_and_input_combo(tmp_path: Path) -> None:
+    """AC-4: Unsafe --charts-dir, regular file target, and --input conflict fail fast."""
+    provider = _MockMarketProvider(rows=505)
+
+    unsafe_dir = tmp_path / "nested" / ".." / "escape_charts"
+    err_traversal = io.StringIO()
+    code_traversal = run(
+        ["--ticker", "AAPL", "--charts-dir", str(unsafe_dir)],
+        stdout=io.StringIO(),
+        stderr=err_traversal,
+        provider=provider,
+        today_utc=date(2026, 12, 12),
+    )
+    assert code_traversal != 0
+    assert provider.calls == 0
+    assert not (tmp_path / "escape_charts").exists()
+    assert err_traversal.getvalue().startswith("Error:")
+    assert "Traceback" not in err_traversal.getvalue()
+
+    regular_file = tmp_path / "occupied.txt"
+    regular_file.write_text("file", encoding="utf-8")
+    err_file = io.StringIO()
+    code_file = run(
+        ["--ticker", "AAPL", "--charts-dir", str(regular_file)],
+        stdout=io.StringIO(),
+        stderr=err_file,
+        provider=provider,
+        today_utc=date(2026, 12, 12),
+    )
+    assert code_file != 0
+    assert provider.calls == 0
+    assert err_file.getvalue().startswith("Error:")
+
+    csv_in = _write_sample_csv(tmp_path / "in.csv")
+    err_combo = io.StringIO()
+    code_combo = run(
+        [
+            "--ticker",
+            "AAPL",
+            "--input",
+            str(csv_in),
+            "--charts-dir",
+            str(tmp_path / "combo_charts"),
+        ],
+        stdout=io.StringIO(),
+        stderr=err_combo,
+        provider=provider,
+    )
+    assert code_combo != 0
+    assert provider.calls == 0
+    assert not (tmp_path / "combo_charts").exists()
+    assert err_combo.getvalue().startswith("Error:")
