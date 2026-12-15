@@ -517,3 +517,81 @@ def test_cli_charts_dir_rejects_traversal_file_target_and_input_combo(tmp_path: 
     assert provider.calls == 0
     assert not (tmp_path / "combo_charts").exists()
     assert err_combo.getvalue().startswith("Error:")
+
+
+def test_cli_macro_proxies_before_after_comparison_and_validation(tmp_path: Path) -> None:
+    """AC-5/AC-6: CLI compares 4-proxy baseline vs 6-proxy default and rejects invalid proxies."""
+    provider = _MockMarketProvider(rows=505)
+    cache_dir = tmp_path / "cache"
+    out_6a = tmp_path / "m6_a.json"
+    out_6b = tmp_path / "m6_b.json"
+    out_4 = tmp_path / "m4.json"
+
+    # 1. Default 6-macro runs twice -> cache hit + deterministic output
+    code_6a = run(
+        ["--ticker", "AAPL", "--cache-dir", str(cache_dir), "--output-json", str(out_6a)],
+        stdout=io.StringIO(),
+        stderr=io.StringIO(),
+        provider=provider,
+        today_utc=date(2026, 12, 12),
+    )
+    code_6b = run(
+        ["--ticker", "AAPL", "--cache-dir", str(cache_dir), "--output-json", str(out_6b)],
+        stdout=io.StringIO(),
+        stderr=io.StringIO(),
+        provider=provider,
+        today_utc=date(2026, 12, 12),
+    )
+    assert code_6a == 0
+    assert code_6b == 0
+    assert provider.calls == 1
+    assert out_6a.read_text(encoding="utf-8") == out_6b.read_text(encoding="utf-8")
+
+    # 2. Baseline 4-macro comparison reuses cached dataset (zero extra provider calls)
+    code_4 = run(
+        [
+            "--ticker",
+            "AAPL",
+            "--cache-dir",
+            str(cache_dir),
+            "--macro-proxies",
+            "^TNX,^VIX,^GSPC,DX-Y.NYB",
+            "--output-json",
+            str(out_4),
+        ],
+        stdout=io.StringIO(),
+        stderr=io.StringIO(),
+        provider=provider,
+        today_utc=date(2026, 12, 12),
+    )
+    assert code_4 == 0
+    assert provider.calls == 1
+    assert out_4.is_file()
+
+    # 3. Invalid, empty-segment, duplicate, and --input + --macro-proxies fail before provider
+    for bad_macro in ("INVALID", "", "   ", "^TNX,,^VIX", "^TNX,^TNX"):
+        err_bad = io.StringIO()
+        code_bad = run(
+            ["--ticker", "AAPL", "--macro-proxies", bad_macro],
+            stdout=io.StringIO(),
+            stderr=err_bad,
+            provider=provider,
+            today_utc=date(2026, 12, 12),
+        )
+        assert code_bad != 0
+        assert provider.calls == 1
+        assert err_bad.getvalue().startswith("Error:")
+        assert "Traceback" not in err_bad.getvalue()
+
+    csv_in = _write_sample_csv(tmp_path / "in.csv")
+    err_input = io.StringIO()
+    code_input = run(
+        ["--ticker", "AAPL", "--input", str(csv_in), "--macro-proxies", "^TNX"],
+        stdout=io.StringIO(),
+        stderr=err_input,
+        provider=provider,
+    )
+    assert code_input != 0
+    assert provider.calls == 1
+    assert err_input.getvalue().startswith("Error:")
+    assert "Traceback" not in err_input.getvalue()
