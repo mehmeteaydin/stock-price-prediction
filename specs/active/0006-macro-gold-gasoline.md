@@ -1,6 +1,6 @@
 # Spec 0006 — Macroeconomic Gold & Gasoline Price Proxies
 
-- Status: Draft
+- Status: Approved
 - Mode: lite
 - Plan: `specs/plans/0006-plan.md`
 - Self-critique: done (all clarification questions resolved by human decision)
