@@ -18,7 +18,14 @@ TICKER_PATTERN: re.Pattern[str] = re.compile(r"^[A-Z0-9.\-^=]{1,12}$")
 _ISO_DATE_PATTERN: re.Pattern[str] = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 MIN_TRADING_DAYS: int = 2
 MIN_YFINANCE_TRADING_DAYS: int = 500
-DEFAULT_MACRO_SYMBOLS: tuple[str, ...] = ("^TNX", "^VIX", "^GSPC", "DX-Y.NYB")
+DEFAULT_MACRO_SYMBOLS: tuple[str, ...] = (
+    "^TNX",
+    "^VIX",
+    "^GSPC",
+    "DX-Y.NYB",
+    "GC=F",
+    "RB=F",
+)
 
 
 def validate_ticker(ticker: str) -> str:
