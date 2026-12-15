@@ -10,8 +10,10 @@ from stock_price_prediction.features.fundamental import (
     build_fundamental_features,
 )
 from stock_price_prediction.features.macro import (
-    MACRO_FEATURE_NAMES,
+    DEFAULT_MACRO_PROXIES,
     build_macro_features,
+    macro_feature_names,
+    validate_macro_proxies,
 )
 from stock_price_prediction.features.technical import (
     TECHNICAL_FEATURE_NAMES,
@@ -60,9 +62,13 @@ def build_feature_matrix(
     *,
     feature_groups: Sequence[str] = VALID_FEATURE_GROUPS,
     reporting_lag_days: int = DEFAULT_REPORTING_LAG_DAYS,
+    macro_proxies: Sequence[str] = DEFAULT_MACRO_PROXIES,
 ) -> FeatureMatrix:
     """Assemble a deterministic, leak-free feature matrix for the requested feature groups."""
     selected_groups = _validate_feature_groups(feature_groups)
+    selected_macro_proxies = (
+        validate_macro_proxies(macro_proxies) if "macro" in selected_groups else ()
+    )
     all_dates = _validate_ascending_ohlcv(dataset)
     offset = TECHNICAL_WARMUP_DAYS if "technical" in selected_groups else 0
     if len(all_dates) <= offset:
@@ -75,7 +81,9 @@ def build_feature_matrix(
     names_by_group: dict[str, tuple[str, ...]] = {
         "technical": TECHNICAL_FEATURE_NAMES,
         "fundamental": FUNDAMENTAL_FEATURE_NAMES,
-        "macro": MACRO_FEATURE_NAMES,
+        "macro": (
+            macro_feature_names(selected_macro_proxies) if "macro" in selected_groups else ()
+        ),
     }
 
     if "technical" in selected_groups:
@@ -88,7 +96,11 @@ def build_feature_matrix(
         )
         blocks_by_group["fundamental"] = full_fund[offset:]
     if "macro" in selected_groups:
-        full_macro = build_macro_features(all_dates, dataset.macro_series)
+        full_macro = build_macro_features(
+            all_dates,
+            dataset.macro_series,
+            macro_proxies=selected_macro_proxies,
+        )
         blocks_by_group["macro"] = full_macro[offset:]
 
     feature_names: list[str] = []
@@ -120,12 +132,14 @@ def build_supervised_dataset(
     *,
     feature_groups: Sequence[str] = VALID_FEATURE_GROUPS,
     reporting_lag_days: int = DEFAULT_REPORTING_LAG_DAYS,
+    macro_proxies: Sequence[str] = DEFAULT_MACRO_PROXIES,
 ) -> SupervisedDataset:
     """Pair day t features with Close[t+1] and expose day T separately for inference."""
     matrix = build_feature_matrix(
         dataset,
         feature_groups=feature_groups,
         reporting_lag_days=reporting_lag_days,
+        macro_proxies=macro_proxies,
     )
     if len(matrix.trading_dates) < 2:
         raise InsufficientHistoryError(
