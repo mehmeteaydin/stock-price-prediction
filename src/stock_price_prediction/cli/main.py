@@ -15,7 +15,12 @@ from stock_price_prediction.data import (
 )
 from stock_price_prediction.errors import DataValidationError, StockPredictionError
 from stock_price_prediction.evaluation import evaluate_and_forecast
-from stock_price_prediction.features import VALID_FEATURE_GROUPS, build_supervised_dataset
+from stock_price_prediction.features import (
+    DEFAULT_MACRO_PROXIES,
+    VALID_FEATURE_GROUPS,
+    build_supervised_dataset,
+    validate_macro_proxies,
+)
 from stock_price_prediction.models import NaiveBaseline
 from stock_price_prediction.reporting import (
     ChartPaths,
@@ -63,6 +68,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="Comma-separated feature groups to include (technical,fundamental,macro).",
     )
     parser.add_argument(
+        "--macro-proxies",
+        default=None,
+        help=(
+            "Comma-separated macro proxies to include "
+            f"(default: {','.join(DEFAULT_MACRO_PROXIES)})."
+        ),
+    )
+    parser.add_argument(
         "--output-json",
         default=None,
         help="Optional file path for deterministic JSON forecast output.",
@@ -92,6 +105,13 @@ def _parse_feature_groups(raw: str) -> tuple[str, ...]:
         )
     deduped = tuple(dict.fromkeys(tokens))
     return deduped
+
+
+def _parse_macro_proxies(raw: str) -> tuple[str, ...]:
+    if not raw.strip():
+        raise DataValidationError("At least one macroeconomic proxy must be specified.")
+    tokens = [part.strip() for part in raw.split(",")]
+    return validate_macro_proxies(tokens)
 
 
 def run(
@@ -134,6 +154,10 @@ def run(
                 raise DataValidationError(
                     "--charts-dir is only supported on multi-model runs without --input."
                 )
+            if args.macro_proxies is not None:
+                raise DataValidationError(
+                    "--macro-proxies is only supported on multi-model runs without --input."
+                )
             series = load_close_csv(Path(args.input), args.ticker)
             model = NaiveBaseline().fit(series)
             predicted_close = model.predict_next_close()
@@ -150,6 +174,11 @@ def run(
             out.write(format_summary(result))
         else:
             feature_groups = _parse_feature_groups(args.feature_groups)
+            macro_proxies = (
+                _parse_macro_proxies(args.macro_proxies)
+                if args.macro_proxies is not None
+                else DEFAULT_MACRO_PROXIES
+            )
             dataset = ingest_market_dataset(
                 args.ticker,
                 provider=provider,
@@ -157,7 +186,11 @@ def run(
                 refresh_cache=bool(args.refresh_cache),
                 today_utc=today_utc,
             )
-            supervised = build_supervised_dataset(dataset, feature_groups=feature_groups)
+            supervised = build_supervised_dataset(
+                dataset,
+                feature_groups=feature_groups,
+                macro_proxies=macro_proxies,
+            )
             report = evaluate_and_forecast(supervised, dataset.to_close_series())
             if json_output_path is not None:
                 write_comparison_json_report(report, json_output_path)
