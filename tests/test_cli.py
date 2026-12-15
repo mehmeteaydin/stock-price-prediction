@@ -31,10 +31,17 @@ def _write_sample_csv(path: Path) -> Path:
 
 
 class _MockMarketProvider:
-    def __init__(self, *, rows: int = 505, fail: bool = False) -> None:
+    def __init__(
+        self,
+        *,
+        rows: int = 505,
+        fail: bool = False,
+        varied_macros: bool = False,
+    ) -> None:
         self.calls: int = 0
         self._rows = rows
         self._fail = fail
+        self._varied_macros = varied_macros
 
     def fetch_market_dataset(
         self,
@@ -59,13 +66,24 @@ class _MockMarketProvider:
             )
             for i in range(self._rows)
         )
-        macros = tuple(
-            MacroSeries(
-                symbol=sym,
-                records=(PriceRecord(trading_date=start, close=20.0),),
-            )
-            for sym in DEFAULT_MACRO_SYMBOLS
-        )
+        macros_list: list[MacroSeries] = []
+        for s_idx, sym in enumerate(DEFAULT_MACRO_SYMBOLS):
+            if self._varied_macros:
+                recs = tuple(
+                    PriceRecord(
+                        trading_date=start + timedelta(days=i),
+                        close=(
+                            2000.0 + ((i % 7) - 3) * 8.0 + i * 0.15
+                            if sym in {"GC=F", "RB=F"}
+                            else 20.0 + s_idx + (i % 5) * 0.2
+                        ),
+                    )
+                    for i in range(self._rows)
+                )
+            else:
+                recs = (PriceRecord(trading_date=start, close=20.0),)
+            macros_list.append(MacroSeries(symbol=sym, records=recs))
+        macros = tuple(macros_list)
         statements = (
             QuarterlyStatementSnapshot(
                 statement_name="quarterly_income_stmt",
@@ -521,7 +539,7 @@ def test_cli_charts_dir_rejects_traversal_file_target_and_input_combo(tmp_path: 
 
 def test_cli_macro_proxies_before_after_comparison_and_validation(tmp_path: Path) -> None:
     """AC-5/AC-6: CLI compares 4-proxy baseline vs 6-proxy default and rejects invalid proxies."""
-    provider = _MockMarketProvider(rows=505)
+    provider = _MockMarketProvider(rows=505, varied_macros=True)
     cache_dir = tmp_path / "cache"
     out_6a = tmp_path / "m6_a.json"
     out_6b = tmp_path / "m6_b.json"
@@ -545,9 +563,10 @@ def test_cli_macro_proxies_before_after_comparison_and_validation(tmp_path: Path
     assert code_6a == 0
     assert code_6b == 0
     assert provider.calls == 1
-    assert out_6a.read_text(encoding="utf-8") == out_6b.read_text(encoding="utf-8")
+    raw_6a = out_6a.read_text(encoding="utf-8")
+    assert raw_6a == out_6b.read_text(encoding="utf-8")
 
-    # 2. Baseline 4-macro comparison reuses cached dataset (zero extra provider calls)
+    # 2. Baseline 4-macro comparison reuses cached dataset and changes ML forecasts/metrics
     code_4 = run(
         [
             "--ticker",
@@ -566,7 +585,9 @@ def test_cli_macro_proxies_before_after_comparison_and_validation(tmp_path: Path
     )
     assert code_4 == 0
     assert provider.calls == 1
-    assert out_4.is_file()
+    raw_4 = out_4.read_text(encoding="utf-8")
+    assert raw_4 != raw_6a
+    assert json.loads(raw_4)["models"] != json.loads(raw_6a)["models"]
 
     # 3. Invalid, empty-segment, duplicate, and --input + --macro-proxies fail before provider
     for bad_macro in ("INVALID", "", "   ", "^TNX,,^VIX", "^TNX,^TNX"):

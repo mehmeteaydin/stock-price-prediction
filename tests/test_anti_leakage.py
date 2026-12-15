@@ -165,6 +165,8 @@ def test_gold_and_gasoline_future_perturbation_zero_leakage() -> None:
         for sym in DEFAULT_MACRO_PROXIES:
             recs: list[PriceRecord] = []
             for idx, d in enumerate(dates):
+                if sym in {"GC=F", "RB=F"} and idx < 3:
+                    continue
                 base_val = 2000.0 + idx if sym == "GC=F" else (2.5 + 0.01 * idx)
                 if perturb_commodities and sym in {"GC=F", "RB=F"} and d > cutoff_date:
                     base_val *= 100.0
