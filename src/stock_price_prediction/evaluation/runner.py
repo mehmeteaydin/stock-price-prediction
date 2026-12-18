@@ -3,6 +3,13 @@
 from collections.abc import Callable
 
 from stock_price_prediction.errors import DataValidationError
+from stock_price_prediction.evaluation.feature_filter import (
+    DEFAULT_MAX_CORRELATION,
+    DEFAULT_MIN_VARIANCE,
+    VarianceCorrelationFilter,
+    build_unfiltered_summary,
+    validate_filter_thresholds,
+)
 from stock_price_prediction.evaluation.metrics import compute_metrics
 from stock_price_prediction.evaluation.split import (
     DEFAULT_TEST_RATIO,
@@ -63,10 +70,16 @@ def evaluate_and_forecast(
     val_ratio: float = DEFAULT_VAL_RATIO,
     test_ratio: float = DEFAULT_TEST_RATIO,
     random_state: int = 42,
+    enable_feature_filter: bool = True,
+    min_variance: float = DEFAULT_MIN_VARIANCE,
+    max_correlation: float = DEFAULT_MAX_CORRELATION,
 ) -> MultiModelForecastReport:
     """Evaluate Naive, Ridge, HGBR on a chronological 70/15/15 split and forecast T+1."""
     if random_state < 0:
         raise DataValidationError(f"random_state must be non-negative, got {random_state}.")
+    validated_min_var, validated_max_corr = validate_filter_thresholds(
+        min_variance, max_correlation
+    )
     aligned_closes, inference_last_close = _align_reference_closes(dataset, close_series)
     split = split_train_val_test(
         len(dataset.features),
@@ -75,20 +88,76 @@ def evaluate_and_forecast(
         test_ratio=test_ratio,
     )
 
-    x_train = dataset.features[: split.train_end]
+    x_train_raw = dataset.features[: split.train_end]
     y_train = dataset.targets[: split.train_end]
 
-    x_val = dataset.features[split.train_end : split.val_end]
+    x_val_raw = dataset.features[split.train_end : split.val_end]
     y_val = dataset.targets[split.train_end : split.val_end]
     ref_val = aligned_closes[split.train_end : split.val_end]
 
-    x_train_val = dataset.features[: split.val_end]
+    x_train_val_raw = dataset.features[: split.val_end]
     y_train_val = dataset.targets[: split.val_end]
 
-    x_test = dataset.features[split.val_end :]
+    x_test_raw = dataset.features[split.val_end :]
     y_test = dataset.targets[split.val_end :]
     ref_test = aligned_closes[split.val_end :]
     test_dates = dataset.trading_dates[split.val_end :]
+
+    if enable_feature_filter:
+        # Phase 1 filter fit strictly on Train -> also supplies report.feature_selection (M-1)
+        train_filter = VarianceCorrelationFilter(
+            min_variance=validated_min_var,
+            max_correlation=validated_max_corr,
+        ).fit(
+            x_train_raw,
+            y_train,
+            feature_names=dataset.feature_names,
+            feature_groups=dataset.feature_groups,
+        )
+        x_train = train_filter.transform(x_train_raw)
+        x_val = train_filter.transform(x_val_raw)
+        feature_selection = train_filter.summary_
+
+        # Phase 2 filter fit strictly on Train+Validation
+        train_val_filter = VarianceCorrelationFilter(
+            min_variance=validated_min_var,
+            max_correlation=validated_max_corr,
+        ).fit(
+            x_train_val_raw,
+            y_train_val,
+            feature_names=dataset.feature_names,
+            feature_groups=dataset.feature_groups,
+        )
+        x_train_val = train_val_filter.transform(x_train_val_raw)
+        x_test = train_val_filter.transform(x_test_raw)
+
+        # Phase 3 filter fit strictly on 100% supervised rows for T+1 inference
+        full_filter = VarianceCorrelationFilter(
+            min_variance=validated_min_var,
+            max_correlation=validated_max_corr,
+        ).fit(
+            dataset.features,
+            dataset.targets,
+            feature_names=dataset.feature_names,
+            feature_groups=dataset.feature_groups,
+        )
+        x_full = full_filter.transform(dataset.features)
+        x_infer = full_filter.transform_one(dataset.inference_features)
+    else:
+        feature_selection = build_unfiltered_summary(
+            x_train_raw,
+            y_train,
+            feature_names=dataset.feature_names,
+            feature_groups=dataset.feature_groups,
+            min_variance=validated_min_var,
+            max_correlation=validated_max_corr,
+        )
+        x_train = x_train_raw
+        x_val = x_val_raw
+        x_train_val = x_train_val_raw
+        x_test = x_test_raw
+        x_full = dataset.features
+        x_infer = dataset.inference_features
 
     factories: tuple[Callable[[], SupervisedForecastModel], ...] = (
         NaiveSupervisedModel,
@@ -112,10 +181,8 @@ def evaluate_and_forecast(
 
         # Phase 3: 100% supervised rows -> T+1 next trading close forecast
         full_model = create_model()
-        full_model.fit(dataset.features, dataset.targets)
-        next_close = full_model.predict_one(
-            dataset.inference_features, reference_close=inference_last_close
-        )
+        full_model.fit(x_full, dataset.targets)
+        next_close = full_model.predict_one(x_infer, reference_close=inference_last_close)
 
         entries.append(
             ModelComparisonEntry(
@@ -140,4 +207,5 @@ def evaluate_and_forecast(
         test_actuals=y_test,
         models=tuple(entries),
         random_state=random_state,
+        feature_selection=feature_selection,
     )
