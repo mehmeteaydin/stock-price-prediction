@@ -1,6 +1,6 @@
 # Spec 0006 — Macroeconomic Gold & Gasoline Price Proxies
 
-- Status: In progress
+- Status: Approved
 - Mode: lite
 - Plan: `specs/plans/0006-plan.md`
 - Self-critique: done (all clarification questions resolved by human decision)
@@ -43,8 +43,8 @@ none — no user interface (CLI-only tool; macro options, outputs, and error sta
 ## Scorecard (fill at ship — honest numbers make the process improvable)
 | Metric | Value |
 |---|---|
-| Spec revisions | |
-| Fix rounds | |
-| Review findings: real / noise / deferred | |
-| Regressions introduced | |
-| Bugs escaped to production | |
+| Spec revisions | 1 |
+| Fix rounds | 1 |
+| Review findings: real / noise / deferred | 2 / 0 / 0 |
+| Regressions introduced | 0 |
+| Bugs escaped to production | 0 |
