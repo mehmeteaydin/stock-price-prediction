@@ -51,6 +51,7 @@ FORBIDDEN_BY_MODULE: dict[str, set[str]] = {
         "socket",
         "matplotlib.pyplot",
         "stock_price_prediction.data",
+        "stock_price_prediction.evaluation",
         "stock_price_prediction.models",
         "stock_price_prediction.cli",
     },

@@ -2,6 +2,7 @@
 
 import io
 import json
+import struct
 import subprocess
 import sys
 from datetime import date, timedelta
@@ -616,3 +617,160 @@ def test_cli_macro_proxies_before_after_comparison_and_validation(tmp_path: Path
     assert provider.calls == 1
     assert err_input.getvalue().startswith("Error:")
     assert "Traceback" not in err_input.getvalue()
+
+
+def test_cli_feature_filter_before_after_charts_and_validation(tmp_path: Path) -> None:
+    """AC-3, AC-4, AC-5, AC-6: Default filter vs --no-feature-filter, 3rd PNG, and validation."""
+    provider = _MockMarketProvider(rows=505, varied_macros=True)
+    cache_dir = tmp_path / "cache"
+    charts_filtered = tmp_path / "charts_filtered"
+    charts_filtered_2 = tmp_path / "charts_filtered_2"
+    charts_unfiltered = tmp_path / "charts_unfiltered"
+    out_filtered = tmp_path / "filtered.json"
+    out_filtered_2 = tmp_path / "filtered_2.json"
+    out_unfiltered = tmp_path / "unfiltered.json"
+
+    stdout_f1 = io.StringIO()
+    code_f1 = run(
+        [
+            "--ticker",
+            "AAPL",
+            "--cache-dir",
+            str(cache_dir),
+            "--output-json",
+            str(out_filtered),
+            "--charts-dir",
+            str(charts_filtered),
+        ],
+        stdout=stdout_f1,
+        stderr=io.StringIO(),
+        provider=provider,
+        today_utc=date(2026, 12, 12),
+    )
+    code_f2 = run(
+        [
+            "--ticker",
+            "AAPL",
+            "--cache-dir",
+            str(cache_dir),
+            "--output-json",
+            str(out_filtered_2),
+            "--charts-dir",
+            str(charts_filtered_2),
+        ],
+        stdout=io.StringIO(),
+        stderr=io.StringIO(),
+        provider=provider,
+        today_utc=date(2026, 12, 12),
+    )
+    assert code_f1 == 0
+    assert code_f2 == 0
+    assert provider.calls == 1
+
+    retained_png = charts_filtered / "aapl_retained_features.png"
+    retained_png_2 = charts_filtered_2 / "aapl_retained_features.png"
+    assert (charts_filtered / "aapl_actual_vs_predicted.png").is_file()
+    assert (charts_filtered / "aapl_metric_comparison.png").is_file()
+    assert retained_png.is_file()
+    png_bytes = retained_png.read_bytes()
+    assert png_bytes[:8] == b"\x89PNG\r\n\x1a\n"
+    assert struct.unpack(">II", png_bytes[16:24]) == (1500, 1125)
+    assert png_bytes == retained_png_2.read_bytes()
+
+    stdout_text = stdout_f1.getvalue()
+    assert "Feature filter:" in stdout_text
+    assert "Retained features:" in stdout_text
+    assert f"retained_features={retained_png}" in stdout_text
+
+    # Before/after comparison with --no-feature-filter on identical cached dataset
+    code_unf = run(
+        [
+            "--ticker",
+            "AAPL",
+            "--no-feature-filter",
+            "--cache-dir",
+            str(cache_dir),
+            "--output-json",
+            str(out_unfiltered),
+            "--charts-dir",
+            str(charts_unfiltered),
+        ],
+        stdout=io.StringIO(),
+        stderr=io.StringIO(),
+        provider=provider,
+        today_utc=date(2026, 12, 12),
+    )
+    assert code_unf == 0
+    assert provider.calls == 1
+    assert (charts_unfiltered / "aapl_retained_features.png").is_file()
+
+    raw_f1 = out_filtered.read_text(encoding="utf-8")
+    assert raw_f1 == out_filtered_2.read_text(encoding="utf-8")
+    payload_f = json.loads(raw_f1)
+    payload_u = json.loads(out_unfiltered.read_text(encoding="utf-8"))
+    assert payload_f["feature_selection"]["enabled"] is True
+    assert (
+        payload_f["feature_selection"]["retained_count"]
+        < payload_f["feature_selection"]["total_input_features"]
+    )
+    assert payload_f["feature_selection"]["dropped_count"] > 0
+    assert payload_u["feature_selection"]["enabled"] is False
+    assert (
+        payload_u["feature_selection"]["retained_count"]
+        == payload_u["feature_selection"]["total_input_features"]
+    )
+    assert payload_u["feature_selection"]["dropped_count"] == 0
+
+    # Pre-ingestion validation: invalid bounds, non-finite values, and --input combos
+    for bad_args in (
+        ["--ticker", "AAPL", "--min-variance", "-0.1"],
+        ["--ticker", "AAPL", "--min-variance", "nan"],
+        ["--ticker", "AAPL", "--min-variance", "inf"],
+        ["--ticker", "AAPL", "--max-correlation", "0"],
+        ["--ticker", "AAPL", "--max-correlation", "1.5"],
+        ["--ticker", "AAPL", "--max-correlation", "nan"],
+        ["--ticker", "AAPL", "--max-correlation", "inf"],
+    ):
+        err_bad = io.StringIO()
+        code_bad = run(
+            bad_args,
+            stdout=io.StringIO(),
+            stderr=err_bad,
+            provider=provider,
+            today_utc=date(2026, 12, 12),
+        )
+        assert code_bad != 0
+        assert provider.calls == 1
+        assert err_bad.getvalue().startswith("Error:")
+        assert "Traceback" not in err_bad.getvalue()
+
+    csv_in = _write_sample_csv(tmp_path / "filter_combo.csv")
+    for input_combo in (
+        ["--ticker", "AAPL", "--input", str(csv_in), "--no-feature-filter"],
+        ["--ticker", "AAPL", "--input", str(csv_in), "--min-variance", "1e-6"],
+        ["--ticker", "AAPL", "--input", str(csv_in), "--max-correlation", "0.9"],
+    ):
+        err_combo = io.StringIO()
+        code_combo = run(
+            input_combo,
+            stdout=io.StringIO(),
+            stderr=err_combo,
+            provider=provider,
+        )
+        assert code_combo != 0
+        assert provider.calls == 1
+        assert err_combo.getvalue().startswith("Error:")
+        assert "Traceback" not in err_combo.getvalue()
+
+    # Excessive variance threshold drops all features cleanly without traceback
+    err_all_drop = io.StringIO()
+    code_all_drop = run(
+        ["--ticker", "AAPL", "--cache-dir", str(cache_dir), "--min-variance", "1e12"],
+        stdout=io.StringIO(),
+        stderr=err_all_drop,
+        provider=provider,
+        today_utc=date(2026, 12, 12),
+    )
+    assert code_all_drop != 0
+    assert err_all_drop.getvalue().startswith("Error:")
+    assert "Traceback" not in err_all_drop.getvalue()
