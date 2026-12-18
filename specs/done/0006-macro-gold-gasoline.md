@@ -1,6 +1,6 @@
 # Spec 0006 — Macroeconomic Gold & Gasoline Price Proxies
 
-- Status: In progress
+- Status: Shipped
 - Mode: lite
 - Plan: `specs/plans/0006-plan.md`
 - Self-critique: done (all clarification questions resolved by human decision)
@@ -25,20 +25,20 @@ none — no user interface (CLI-only tool; macro options, outputs, and error sta
 - **Out of scope:** Paid commodity vendors, FRED / EIA retail pump price APIs, automated feature selection (Lasso/RFE), and cross-stock batch benchmarks.
 
 ## Acceptance criteria
-- [ ] AC-1 — Daily `yfinance` ingestion fetches and validates `GC=F` (Gold) and `RB=F` (Gasoline) daily closing series (`MacroSeries`) alongside `^TNX`, `^VIX`, `^GSPC`, and `DX-Y.NYB` without reading `.info` or back-filling missing dates.
-- [ ] AC-2 — Macroeconomic feature engineering aligns `GC=F` and `RB=F` series forward-only onto daily trading dates (`macro_gold_level`, `macro_gold_return_5d`, `macro_gasoline_level`, `macro_gasoline_return_5d`) and labels every new column under the `macro` feature group, while supporting explicit `macro_proxies` subset selection.
-- [ ] AC-3 — Zero look-ahead perturbation proof: perturbing `GC=F` or `RB=F` observations at time `> t` produces bit-for-bit identical engineered macro feature values for every row at time `<= t`.
-- [ ] AC-4 — Cache compatibility: reading a legacy cached bundle missing `GC=F` or `RB=F` triggers an automatic cache miss and cleanly re-fetches and caches a complete 6-proxy dataset.
-- [ ] AC-5 — CLI runs include all 6 macro proxies by default (`BR-6`, `BR-7`), support direct before/after comparison via `--macro-proxies` (e.g., `^TNX,^VIX,^GSPC,DX-Y.NYB`), and reject invalid/empty/duplicate `--macro-proxies` before ingestion with typed `StockPredictionError`, concise `stderr` (`Error: ...`, zero traceback), and non-zero exit code.
-- [ ] AC-6 — Determinism & documentation alignment: repeated runs on identical datasets produce identical macro features, Validation/Test metrics, next-day forecasts, and charts; `docs/domain.md` (`BR-5`) documents the expanded 6-proxy macro list (`^TNX`, `^VIX`, `^GSPC`, `DX-Y.NYB`, `GC=F`, `RB=F`).
-- [ ] AC-7 — Architecture boundary checks confirm `features/` has zero forbidden imports or `.bfill(`.shift(-` calls; `./scripts/check --fast` and `./scripts/check` (including full-only 756-day offline integration verification with 6 macro proxies) pass offline with `Residue: clean (fast + full)`.
+- [x] AC-1 — Daily `yfinance` ingestion fetches and validates `GC=F` (Gold) and `RB=F` (Gasoline) daily closing series (`MacroSeries`) alongside `^TNX`, `^VIX`, `^GSPC`, and `DX-Y.NYB` without reading `.info` or back-filling missing dates.
+- [x] AC-2 — Macroeconomic feature engineering aligns `GC=F` and `RB=F` series forward-only onto daily trading dates (`macro_gold_level`, `macro_gold_return_5d`, `macro_gasoline_level`, `macro_gasoline_return_5d`) and labels every new column under the `macro` feature group, while supporting explicit `macro_proxies` subset selection.
+- [x] AC-3 — Zero look-ahead perturbation proof: perturbing `GC=F` or `RB=F` observations at time `> t` produces bit-for-bit identical engineered macro feature values for every row at time `<= t`.
+- [x] AC-4 — Cache compatibility: reading a legacy cached bundle missing `GC=F` or `RB=F` triggers an automatic cache miss and cleanly re-fetches and caches a complete 6-proxy dataset.
+- [x] AC-5 — CLI runs include all 6 macro proxies by default (`BR-6`, `BR-7`), support direct before/after comparison via `--macro-proxies` (e.g., `^TNX,^VIX,^GSPC,DX-Y.NYB`), and reject invalid/empty/duplicate `--macro-proxies` before ingestion with typed `StockPredictionError`, concise `stderr` (`Error: ...`, zero traceback), and non-zero exit code.
+- [x] AC-6 — Determinism & documentation alignment: repeated runs on identical datasets produce identical macro features, Validation/Test metrics, next-day forecasts, and charts; `docs/domain.md` (`BR-5`) documents the expanded 6-proxy macro list (`^TNX`, `^VIX`, `^GSPC`, `DX-Y.NYB`, `GC=F`, `RB=F`).
+- [x] AC-7 — Architecture boundary checks confirm `features/` has zero forbidden imports or `.bfill(`.shift(-` calls; `./scripts/check --fast` and `./scripts/check` (including full-only 756-day offline integration verification with 6 macro proxies) pass offline with `Residue: clean (fast + full)`.
 
 ## Definition of Done
-- [ ] Every acceptance criterion mapped to proof (test or reproducible observation)
-- [ ] `scripts/check` green
-- [ ] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
-- [ ] Docs / ADRs updated if behavior or architecture changed
-- [ ] Spec moved to `specs/done/` (it becomes immutable there)
+- [x] Every acceptance criterion mapped to proof (test or reproducible observation)
+- [x] `scripts/check` green
+- [x] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
+- [x] Docs / ADRs updated if behavior or architecture changed
+- [x] Spec moved to `specs/done/` (it becomes immutable there)
 
 ## Scorecard (fill at ship — honest numbers make the process improvable)
 | Metric | Value |
