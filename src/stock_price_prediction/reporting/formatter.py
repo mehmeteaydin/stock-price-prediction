@@ -22,6 +22,7 @@ class ChartPaths:
 
     actual_vs_predicted: Path
     metric_comparison: Path
+    retained_features: Path | None = None
 
 
 def validate_output_path(output_path: Path) -> Path:
@@ -116,12 +117,24 @@ def format_comparison_summary(
             f"DirAcc={t.directional_accuracy:.2%}) | "
             f"Next={entry.predicted_next_close:.2f}"
         )
-    if chart_paths is not None:
+    if report.feature_selection is not None:
+        fs = report.feature_selection
+        retained_names = ", ".join(entry.name for entry in fs.retained)
         lines.append(
-            "Charts: "
-            f"actual_vs_predicted={chart_paths.actual_vs_predicted}, "
-            f"metric_comparison={chart_paths.metric_comparison}"
+            f"Feature filter: enabled={str(fs.enabled).lower()} "
+            f"(retained {len(fs.retained)}/{fs.total_input_features}, "
+            f"dropped {len(fs.dropped)}; min_var={fs.min_variance:.1e}, "
+            f"max_corr={fs.max_correlation:.2f})"
         )
+        lines.append(f"Retained features: {retained_names}")
+    if chart_paths is not None:
+        chart_items = [
+            f"actual_vs_predicted={chart_paths.actual_vs_predicted}",
+            f"metric_comparison={chart_paths.metric_comparison}",
+        ]
+        if chart_paths.retained_features is not None:
+            chart_items.append(f"retained_features={chart_paths.retained_features}")
+        lines.append("Charts: " + ", ".join(chart_items))
     lines.append(f"Notice: {DISCLAIMER}")
     return "\n".join(lines) + "\n"
 
@@ -155,6 +168,33 @@ def format_comparison_json(report: MultiModelForecastReport) -> str:
         },
         "ticker": report.ticker,
     }
+    if report.feature_selection is not None:
+        fs = report.feature_selection
+        payload["feature_selection"] = {
+            "dropped": [
+                {
+                    "correlated_with": item.correlated_with,
+                    "group": item.group,
+                    "name": item.name,
+                    "reason": item.reason,
+                }
+                for item in fs.dropped
+            ],
+            "dropped_count": len(fs.dropped),
+            "enabled": fs.enabled,
+            "max_correlation": fs.max_correlation,
+            "min_variance": fs.min_variance,
+            "retained": [
+                {
+                    "group": item.group,
+                    "name": item.name,
+                    "target_abs_correlation": round(item.target_abs_correlation, 6),
+                }
+                for item in fs.retained
+            ],
+            "retained_count": len(fs.retained),
+            "total_input_features": fs.total_input_features,
+        }
     return json.dumps(payload, indent=2, sort_keys=True) + "\n"
 
 
