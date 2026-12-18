@@ -1,6 +1,6 @@
 # Spec 0007 — Leak-Free Variance & Correlation Feature Filter and Retained-Features Chart
 
-- Status: In progress
+- Status: Shipped
 - Mode: lite
 - Plan: `specs/plans/0007-plan.md`
 - Self-critique: done (all clarification questions resolved by human decision)
@@ -30,20 +30,20 @@ none — no user interface (CLI-only tool; filter options, summary counts, JSON 
 - **Out of scope:** Wrapper/embedded selection (`RFE`, `SelectFromModel`/Lasso `L1`, SHAP/permutation pruning), automated hyperparameter search, and feature-interaction engineering.
 
 ## Acceptance criteria
-- [ ] AC-1 — Variance + correlation filtering eliminates zero/near-zero-variance columns and collinear pairs exceeding `max_correlation` deterministically, keeping higher target-correlation columns on redundant pairs and handling partial-`NaN` fundamental columns cleanly without errors.
-- [ ] AC-2 — Zero leakage proof: perturbing Validation or Test feature rows/targets never changes the Train-fit filter mask, retained/dropped feature lists, or Validation predictions; perturbing Test rows/targets never changes Train+Validation mask, Validation metrics, or model selection.
-- [ ] AC-3 — `MultiModelForecastReport`, stdout summary, and `--output-json` report retained feature names/groups, target correlations, and dropped features with explicit reasons (`low_variance` or `high_correlation`).
-- [ ] AC-4 — Passing `--charts-dir <dir>` renders `<ticker_lower>_retained_features.png` offline via headless OOP `Figure`/`FigureCanvasAgg` (zero `pyplot`) alongside `<ticker_lower>_actual_vs_predicted.png` and `<ticker_lower>_metric_comparison.png`, with byte-identical repeated output and `BR-8` footer; omitting `--charts-dir` writes no PNG files.
-- [ ] AC-5 — CLI flags (`--min-variance`, `--max-correlation`, `--no-feature-filter`) support direct filtered vs. unfiltered before/after comparisons cleanly and fail fast before data ingestion on invalid thresholds, all-dropped empty surviving sets, unsafe `--charts-dir`, or `--input` flag conflicts (`Error: ...`, zero traceback, non-zero exit).
-- [ ] AC-6 — Reproducibility & architectural boundaries: repeated runs produce identical filtered feature lists, metrics, forecasts, JSON, and PNG bytes; AST boundary checks confirm `reporting/` never imports `models/`, `evaluation/`, `data/`, `cli/`, `yfinance`, or `matplotlib.pyplot`.
-- [ ] AC-7 — `./scripts/check --fast` and `./scripts/check` (including a full-only 756-day offline integration test covering filtering + all 3 PNG charts) pass offline with `Residue: clean (fast + full)`.
+- [x] AC-1 — Variance + correlation filtering eliminates zero/near-zero-variance columns and collinear pairs exceeding `max_correlation` deterministically, keeping higher target-correlation columns on redundant pairs and handling partial-`NaN` fundamental columns cleanly without errors.
+- [x] AC-2 — Zero leakage proof: perturbing Validation or Test feature rows/targets never changes the Train-fit filter mask, retained/dropped feature lists, or Validation predictions; perturbing Test rows/targets never changes Train+Validation mask, Validation metrics, or model selection.
+- [x] AC-3 — `MultiModelForecastReport`, stdout summary, and `--output-json` report retained feature names/groups, target correlations, and dropped features with explicit reasons (`low_variance` or `high_correlation`).
+- [x] AC-4 — Passing `--charts-dir <dir>` renders `<ticker_lower>_retained_features.png` offline via headless OOP `Figure`/`FigureCanvasAgg` (zero `pyplot`) alongside `<ticker_lower>_actual_vs_predicted.png` and `<ticker_lower>_metric_comparison.png`, with byte-identical repeated output and `BR-8` footer; omitting `--charts-dir` writes no PNG files.
+- [x] AC-5 — CLI flags (`--min-variance`, `--max-correlation`, `--no-feature-filter`) support direct filtered vs. unfiltered before/after comparisons cleanly and fail fast before data ingestion on invalid thresholds, all-dropped empty surviving sets, unsafe `--charts-dir`, or `--input` flag conflicts (`Error: ...`, zero traceback, non-zero exit).
+- [x] AC-6 — Reproducibility & architectural boundaries: repeated runs produce identical filtered feature lists, metrics, forecasts, JSON, and PNG bytes; AST boundary checks confirm `reporting/` never imports `models/`, `evaluation/`, `data/`, `cli/`, `yfinance`, or `matplotlib.pyplot`.
+- [x] AC-7 — `./scripts/check --fast` and `./scripts/check` (including a full-only 756-day offline integration test covering filtering + all 3 PNG charts) pass offline with `Residue: clean (fast + full)`.
 
 ## Definition of Done
-- [ ] Every acceptance criterion mapped to proof (test or reproducible observation)
-- [ ] `scripts/check` green
-- [ ] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
-- [ ] Docs / ADRs updated if behavior or architecture changed
-- [ ] Spec moved to `specs/done/` (it becomes immutable there)
+- [x] Every acceptance criterion mapped to proof (test or reproducible observation)
+- [x] `scripts/check` green
+- [x] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
+- [x] Docs / ADRs updated if behavior or architecture changed
+- [x] Spec moved to `specs/done/` (it becomes immutable there)
 
 ## Scorecard (fill at ship — honest numbers make the process improvable)
 | Metric | Value |
