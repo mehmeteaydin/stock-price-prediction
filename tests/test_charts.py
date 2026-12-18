@@ -247,7 +247,15 @@ def test_retained_features_chart_renders_reproducible_png_and_json_summary(
 
     text_summary = format_comparison_summary(report)
     assert "Feature filter: enabled=true (retained 3/5, dropped 2" in text_summary
-    assert "Retained features: close_ma_5, macro_gc_f_close, fund_revenue_ttm" in text_summary
+    assert (
+        "Retained features: close_ma_5[technical, |r|=0.912], "
+        "macro_gc_f_close[macro, |r|=0.645], "
+        "fund_revenue_ttm[fundamental, |r|=0.411]"
+    ) in text_summary
+    assert (
+        "Dropped features: macro_flat[macro: low_variance], "
+        "close_ma_10[technical: high_correlation -> close_ma_5]"
+    ) in text_summary
 
     json_payload = json.loads(format_comparison_json(report))
     fs_json = json_payload["feature_selection"]

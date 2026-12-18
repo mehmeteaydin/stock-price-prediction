@@ -257,6 +257,7 @@ def test_variance_and_correlation_filter_elimination_and_ranking() -> None:
         feature_groups=groups,
     )
     assert all(item.target_abs_correlation == 0.0 for item in zero_std_flt.summary_.retained)
+    assert zero_std_flt.selected_feature_names_ == ("strong_signal", "partial_nan_indep")
 
     # All-dropped features and non-finite / out-of-range thresholds fail cleanly
     with pytest.raises(DataValidationError):
@@ -349,6 +350,39 @@ def test_feature_filter_zero_leakage_on_validation_and_test_perturbations() -> N
     assert test_perturbed.selected_model == baseline.selected_model
     for mod_base, mod_pert in zip(baseline.models, test_perturbed.models, strict=True):
         assert mod_base.validation_metrics == mod_pert.validation_metrics
+
+    # Train+Val filter mask is also invariant to Test perturbations, and Test target
+    # perturbations alone never change Phase 2 model predictions on Test features.
+    tv_end = baseline.split_sizes[0] + baseline.split_sizes[1]
+    tv_filter_base = VarianceCorrelationFilter().fit(
+        base_features[:tv_end],
+        base_targets[:tv_end],
+        feature_names=base_dataset.feature_names,
+        feature_groups=base_dataset.feature_groups,
+    )
+    tv_filter_pert = VarianceCorrelationFilter().fit(
+        test_pert_features[:tv_end],
+        test_pert_targets[:tv_end],
+        feature_names=base_dataset.feature_names,
+        feature_groups=base_dataset.feature_groups,
+    )
+    assert tv_filter_base.selected_indices_ == tv_filter_pert.selected_indices_
+    assert tv_filter_base.summary_ == tv_filter_pert.summary_
+
+    target_only_dataset = SupervisedDataset(
+        ticker="AAPL",
+        trading_dates=sup_dates,
+        feature_names=base_dataset.feature_names,
+        feature_groups=base_dataset.feature_groups,
+        features=base_features,
+        targets=test_pert_targets,
+        inference_date=dates[n_rows - 1],
+        inference_features=base_features[-1],
+    )
+    target_only_perturbed = evaluate_and_forecast(target_only_dataset, base_series, random_state=42)
+    for mod_base, mod_tgt in zip(baseline.models, target_only_perturbed.models, strict=True):
+        assert mod_base.validation_metrics == mod_tgt.validation_metrics
+        assert mod_base.test_predictions == mod_tgt.test_predictions
 
     # 2. Perturb Val + Test (indices >= 70): Phase 1 feature_selection stays bit-identical
     val_pert_features = tuple(

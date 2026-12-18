@@ -119,14 +119,30 @@ def format_comparison_summary(
         )
     if report.feature_selection is not None:
         fs = report.feature_selection
-        retained_names = ", ".join(entry.name for entry in fs.retained)
+        retained_items = ", ".join(
+            f"{entry.name}[{entry.group}, |r|={entry.target_abs_correlation:.3f}]"
+            for entry in fs.retained
+        )
+        dropped_items = (
+            ", ".join(
+                (
+                    f"{entry.name}[{entry.group}: {entry.reason} -> {entry.correlated_with}]"
+                    if entry.correlated_with is not None
+                    else f"{entry.name}[{entry.group}: {entry.reason}]"
+                )
+                for entry in fs.dropped
+            )
+            if fs.dropped
+            else "none"
+        )
         lines.append(
             f"Feature filter: enabled={str(fs.enabled).lower()} "
             f"(retained {len(fs.retained)}/{fs.total_input_features}, "
             f"dropped {len(fs.dropped)}; min_var={fs.min_variance:.1e}, "
             f"max_corr={fs.max_correlation:.2f})"
         )
-        lines.append(f"Retained features: {retained_names}")
+        lines.append(f"Retained features: {retained_items}")
+        lines.append(f"Dropped features: {dropped_items}")
     if chart_paths is not None:
         chart_items = [
             f"actual_vs_predicted={chart_paths.actual_vs_predicted}",

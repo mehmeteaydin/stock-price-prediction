@@ -680,9 +680,13 @@ def test_cli_feature_filter_before_after_charts_and_validation(tmp_path: Path) -
     stdout_text = stdout_f1.getvalue()
     assert "Feature filter:" in stdout_text
     assert "Retained features:" in stdout_text
+    assert "Dropped features:" in stdout_text
+    assert "|r|=" in stdout_text
+    assert "low_variance" in stdout_text or "high_correlation" in stdout_text
     assert f"retained_features={retained_png}" in stdout_text
 
     # Before/after comparison with --no-feature-filter on identical cached dataset
+    stdout_unf = io.StringIO()
     code_unf = run(
         [
             "--ticker",
@@ -695,11 +699,12 @@ def test_cli_feature_filter_before_after_charts_and_validation(tmp_path: Path) -
             "--charts-dir",
             str(charts_unfiltered),
         ],
-        stdout=io.StringIO(),
+        stdout=stdout_unf,
         stderr=io.StringIO(),
         provider=provider,
         today_utc=date(2026, 12, 12),
     )
+    assert "Dropped features: none" in stdout_unf.getvalue()
     assert code_unf == 0
     assert provider.calls == 1
     assert (charts_unfiltered / "aapl_retained_features.png").is_file()
