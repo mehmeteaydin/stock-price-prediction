@@ -1,6 +1,6 @@
 # Spec 0007 — Leak-Free Variance & Correlation Feature Filter and Retained-Features Chart
 
-- Status: Draft
+- Status: Approved
 - Mode: lite
 - Plan: `specs/plans/0007-plan.md`
 - Self-critique: done (all clarification questions resolved by human decision)
