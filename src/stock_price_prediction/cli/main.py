@@ -14,7 +14,12 @@ from stock_price_prediction.data import (
     validate_cache_dir,
 )
 from stock_price_prediction.errors import DataValidationError, StockPredictionError
-from stock_price_prediction.evaluation import evaluate_and_forecast
+from stock_price_prediction.evaluation import (
+    DEFAULT_MAX_CORRELATION,
+    DEFAULT_MIN_VARIANCE,
+    evaluate_and_forecast,
+    validate_filter_thresholds,
+)
 from stock_price_prediction.features import (
     DEFAULT_MACRO_PROXIES,
     VALID_FEATURE_GROUPS,
@@ -90,6 +95,29 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional directory for headless PNG model comparison charts.",
     )
+    parser.add_argument(
+        "--no-feature-filter",
+        action="store_true",
+        help="Disable training-window variance and correlation feature elimination.",
+    )
+    parser.add_argument(
+        "--min-variance",
+        type=float,
+        default=None,
+        help=(
+            "Minimum training-window variance to retain a feature "
+            f"(default: {DEFAULT_MIN_VARIANCE})."
+        ),
+    )
+    parser.add_argument(
+        "--max-correlation",
+        type=float,
+        default=None,
+        help=(
+            "Maximum training-window |Pearson r| between kept pairs "
+            f"(default: {DEFAULT_MAX_CORRELATION})."
+        ),
+    )
     return parser
 
 
@@ -158,6 +186,15 @@ def run(
                 raise DataValidationError(
                     "--macro-proxies is only supported on multi-model runs without --input."
                 )
+            if (
+                args.no_feature_filter
+                or args.min_variance is not None
+                or args.max_correlation is not None
+            ):
+                raise DataValidationError(
+                    "Feature filtering options are only supported on multi-model runs "
+                    "without --input."
+                )
             series = load_close_csv(Path(args.input), args.ticker)
             model = NaiveBaseline().fit(series)
             predicted_close = model.predict_next_close()
@@ -179,6 +216,15 @@ def run(
                 if args.macro_proxies is not None
                 else DEFAULT_MACRO_PROXIES
             )
+            min_variance = (
+                DEFAULT_MIN_VARIANCE if args.min_variance is None else float(args.min_variance)
+            )
+            max_correlation = (
+                DEFAULT_MAX_CORRELATION
+                if args.max_correlation is None
+                else float(args.max_correlation)
+            )
+            validate_filter_thresholds(min_variance, max_correlation)
             dataset = ingest_market_dataset(
                 args.ticker,
                 provider=provider,
@@ -191,7 +237,13 @@ def run(
                 feature_groups=feature_groups,
                 macro_proxies=macro_proxies,
             )
-            report = evaluate_and_forecast(supervised, dataset.to_close_series())
+            report = evaluate_and_forecast(
+                supervised,
+                dataset.to_close_series(),
+                enable_feature_filter=not bool(args.no_feature_filter),
+                min_variance=min_variance,
+                max_correlation=max_correlation,
+            )
             if json_output_path is not None:
                 write_comparison_json_report(report, json_output_path)
             if csv_output_path is not None:
