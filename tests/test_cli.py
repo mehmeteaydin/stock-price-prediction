@@ -2,6 +2,7 @@
 
 import io
 import json
+import struct
 import subprocess
 import sys
 from datetime import date, timedelta
@@ -31,10 +32,17 @@ def _write_sample_csv(path: Path) -> Path:
 
 
 class _MockMarketProvider:
-    def __init__(self, *, rows: int = 505, fail: bool = False) -> None:
+    def __init__(
+        self,
+        *,
+        rows: int = 505,
+        fail: bool = False,
+        varied_macros: bool = False,
+    ) -> None:
         self.calls: int = 0
         self._rows = rows
         self._fail = fail
+        self._varied_macros = varied_macros
 
     def fetch_market_dataset(
         self,
@@ -59,13 +67,24 @@ class _MockMarketProvider:
             )
             for i in range(self._rows)
         )
-        macros = tuple(
-            MacroSeries(
-                symbol=sym,
-                records=(PriceRecord(trading_date=start, close=20.0),),
-            )
-            for sym in DEFAULT_MACRO_SYMBOLS
-        )
+        macros_list: list[MacroSeries] = []
+        for s_idx, sym in enumerate(DEFAULT_MACRO_SYMBOLS):
+            if self._varied_macros:
+                recs = tuple(
+                    PriceRecord(
+                        trading_date=start + timedelta(days=i),
+                        close=(
+                            2000.0 + ((i % 7) - 3) * 8.0 + i * 0.15
+                            if sym in {"GC=F", "RB=F"}
+                            else 20.0 + s_idx + (i % 5) * 0.2
+                        ),
+                    )
+                    for i in range(self._rows)
+                )
+            else:
+                recs = (PriceRecord(trading_date=start, close=20.0),)
+            macros_list.append(MacroSeries(symbol=sym, records=recs))
+        macros = tuple(macros_list)
         statements = (
             QuarterlyStatementSnapshot(
                 statement_name="quarterly_income_stmt",
@@ -517,3 +536,246 @@ def test_cli_charts_dir_rejects_traversal_file_target_and_input_combo(tmp_path: 
     assert provider.calls == 0
     assert not (tmp_path / "combo_charts").exists()
     assert err_combo.getvalue().startswith("Error:")
+
+
+def test_cli_macro_proxies_before_after_comparison_and_validation(tmp_path: Path) -> None:
+    """AC-5/AC-6: CLI compares 4-proxy baseline vs 6-proxy default and rejects invalid proxies."""
+    provider = _MockMarketProvider(rows=505, varied_macros=True)
+    cache_dir = tmp_path / "cache"
+    out_6a = tmp_path / "m6_a.json"
+    out_6b = tmp_path / "m6_b.json"
+    out_4 = tmp_path / "m4.json"
+
+    # 1. Default 6-macro runs twice -> cache hit + deterministic output
+    code_6a = run(
+        ["--ticker", "AAPL", "--cache-dir", str(cache_dir), "--output-json", str(out_6a)],
+        stdout=io.StringIO(),
+        stderr=io.StringIO(),
+        provider=provider,
+        today_utc=date(2026, 12, 12),
+    )
+    code_6b = run(
+        ["--ticker", "AAPL", "--cache-dir", str(cache_dir), "--output-json", str(out_6b)],
+        stdout=io.StringIO(),
+        stderr=io.StringIO(),
+        provider=provider,
+        today_utc=date(2026, 12, 12),
+    )
+    assert code_6a == 0
+    assert code_6b == 0
+    assert provider.calls == 1
+    raw_6a = out_6a.read_text(encoding="utf-8")
+    assert raw_6a == out_6b.read_text(encoding="utf-8")
+
+    # 2. Baseline 4-macro comparison reuses cached dataset and changes ML forecasts/metrics
+    code_4 = run(
+        [
+            "--ticker",
+            "AAPL",
+            "--cache-dir",
+            str(cache_dir),
+            "--macro-proxies",
+            "^TNX,^VIX,^GSPC,DX-Y.NYB",
+            "--output-json",
+            str(out_4),
+        ],
+        stdout=io.StringIO(),
+        stderr=io.StringIO(),
+        provider=provider,
+        today_utc=date(2026, 12, 12),
+    )
+    assert code_4 == 0
+    assert provider.calls == 1
+    raw_4 = out_4.read_text(encoding="utf-8")
+    assert raw_4 != raw_6a
+    assert json.loads(raw_4)["models"] != json.loads(raw_6a)["models"]
+
+    # 3. Invalid, empty-segment, duplicate, and --input + --macro-proxies fail before provider
+    for bad_macro in ("INVALID", "", "   ", "^TNX,,^VIX", "^TNX,^TNX"):
+        err_bad = io.StringIO()
+        code_bad = run(
+            ["--ticker", "AAPL", "--macro-proxies", bad_macro],
+            stdout=io.StringIO(),
+            stderr=err_bad,
+            provider=provider,
+            today_utc=date(2026, 12, 12),
+        )
+        assert code_bad != 0
+        assert provider.calls == 1
+        assert err_bad.getvalue().startswith("Error:")
+        assert "Traceback" not in err_bad.getvalue()
+
+    csv_in = _write_sample_csv(tmp_path / "in.csv")
+    err_input = io.StringIO()
+    code_input = run(
+        ["--ticker", "AAPL", "--input", str(csv_in), "--macro-proxies", "^TNX"],
+        stdout=io.StringIO(),
+        stderr=err_input,
+        provider=provider,
+    )
+    assert code_input != 0
+    assert provider.calls == 1
+    assert err_input.getvalue().startswith("Error:")
+    assert "Traceback" not in err_input.getvalue()
+
+
+def test_cli_feature_filter_before_after_charts_and_validation(tmp_path: Path) -> None:
+    """AC-3, AC-4, AC-5, AC-6: Default filter vs --no-feature-filter, 3rd PNG, and validation."""
+    provider = _MockMarketProvider(rows=505, varied_macros=True)
+    cache_dir = tmp_path / "cache"
+    charts_filtered = tmp_path / "charts_filtered"
+    charts_filtered_2 = tmp_path / "charts_filtered_2"
+    charts_unfiltered = tmp_path / "charts_unfiltered"
+    out_filtered = tmp_path / "filtered.json"
+    out_filtered_2 = tmp_path / "filtered_2.json"
+    out_unfiltered = tmp_path / "unfiltered.json"
+
+    stdout_f1 = io.StringIO()
+    code_f1 = run(
+        [
+            "--ticker",
+            "AAPL",
+            "--cache-dir",
+            str(cache_dir),
+            "--output-json",
+            str(out_filtered),
+            "--charts-dir",
+            str(charts_filtered),
+        ],
+        stdout=stdout_f1,
+        stderr=io.StringIO(),
+        provider=provider,
+        today_utc=date(2026, 12, 12),
+    )
+    code_f2 = run(
+        [
+            "--ticker",
+            "AAPL",
+            "--cache-dir",
+            str(cache_dir),
+            "--output-json",
+            str(out_filtered_2),
+            "--charts-dir",
+            str(charts_filtered_2),
+        ],
+        stdout=io.StringIO(),
+        stderr=io.StringIO(),
+        provider=provider,
+        today_utc=date(2026, 12, 12),
+    )
+    assert code_f1 == 0
+    assert code_f2 == 0
+    assert provider.calls == 1
+
+    retained_png = charts_filtered / "aapl_retained_features.png"
+    retained_png_2 = charts_filtered_2 / "aapl_retained_features.png"
+    assert (charts_filtered / "aapl_actual_vs_predicted.png").is_file()
+    assert (charts_filtered / "aapl_metric_comparison.png").is_file()
+    assert retained_png.is_file()
+    png_bytes = retained_png.read_bytes()
+    assert png_bytes[:8] == b"\x89PNG\r\n\x1a\n"
+    assert struct.unpack(">II", png_bytes[16:24]) == (1500, 1125)
+    assert png_bytes == retained_png_2.read_bytes()
+
+    stdout_text = stdout_f1.getvalue()
+    assert "Feature filter:" in stdout_text
+    assert "Retained features:" in stdout_text
+    assert "Dropped features:" in stdout_text
+    assert "|r|=" in stdout_text
+    assert "low_variance" in stdout_text or "high_correlation" in stdout_text
+    assert f"retained_features={retained_png}" in stdout_text
+
+    # Before/after comparison with --no-feature-filter on identical cached dataset
+    stdout_unf = io.StringIO()
+    code_unf = run(
+        [
+            "--ticker",
+            "AAPL",
+            "--no-feature-filter",
+            "--cache-dir",
+            str(cache_dir),
+            "--output-json",
+            str(out_unfiltered),
+            "--charts-dir",
+            str(charts_unfiltered),
+        ],
+        stdout=stdout_unf,
+        stderr=io.StringIO(),
+        provider=provider,
+        today_utc=date(2026, 12, 12),
+    )
+    assert "Dropped features: none" in stdout_unf.getvalue()
+    assert code_unf == 0
+    assert provider.calls == 1
+    assert (charts_unfiltered / "aapl_retained_features.png").is_file()
+
+    raw_f1 = out_filtered.read_text(encoding="utf-8")
+    assert raw_f1 == out_filtered_2.read_text(encoding="utf-8")
+    payload_f = json.loads(raw_f1)
+    payload_u = json.loads(out_unfiltered.read_text(encoding="utf-8"))
+    assert payload_f["feature_selection"]["enabled"] is True
+    assert (
+        payload_f["feature_selection"]["retained_count"]
+        < payload_f["feature_selection"]["total_input_features"]
+    )
+    assert payload_f["feature_selection"]["dropped_count"] > 0
+    assert payload_u["feature_selection"]["enabled"] is False
+    assert (
+        payload_u["feature_selection"]["retained_count"]
+        == payload_u["feature_selection"]["total_input_features"]
+    )
+    assert payload_u["feature_selection"]["dropped_count"] == 0
+
+    # Pre-ingestion validation: invalid bounds, non-finite values, and --input combos
+    for bad_args in (
+        ["--ticker", "AAPL", "--min-variance", "-0.1"],
+        ["--ticker", "AAPL", "--min-variance", "nan"],
+        ["--ticker", "AAPL", "--min-variance", "inf"],
+        ["--ticker", "AAPL", "--max-correlation", "0"],
+        ["--ticker", "AAPL", "--max-correlation", "1.5"],
+        ["--ticker", "AAPL", "--max-correlation", "nan"],
+        ["--ticker", "AAPL", "--max-correlation", "inf"],
+    ):
+        err_bad = io.StringIO()
+        code_bad = run(
+            bad_args,
+            stdout=io.StringIO(),
+            stderr=err_bad,
+            provider=provider,
+            today_utc=date(2026, 12, 12),
+        )
+        assert code_bad != 0
+        assert provider.calls == 1
+        assert err_bad.getvalue().startswith("Error:")
+        assert "Traceback" not in err_bad.getvalue()
+
+    csv_in = _write_sample_csv(tmp_path / "filter_combo.csv")
+    for input_combo in (
+        ["--ticker", "AAPL", "--input", str(csv_in), "--no-feature-filter"],
+        ["--ticker", "AAPL", "--input", str(csv_in), "--min-variance", "1e-6"],
+        ["--ticker", "AAPL", "--input", str(csv_in), "--max-correlation", "0.9"],
+    ):
+        err_combo = io.StringIO()
+        code_combo = run(
+            input_combo,
+            stdout=io.StringIO(),
+            stderr=err_combo,
+            provider=provider,
+        )
+        assert code_combo != 0
+        assert provider.calls == 1
+        assert err_combo.getvalue().startswith("Error:")
+        assert "Traceback" not in err_combo.getvalue()
+
+    # Excessive variance threshold drops all features cleanly without traceback
+    err_all_drop = io.StringIO()
+    code_all_drop = run(
+        ["--ticker", "AAPL", "--cache-dir", str(cache_dir), "--min-variance", "1e12"],
+        stdout=io.StringIO(),
+        stderr=err_all_drop,
+        provider=provider,
+        today_utc=date(2026, 12, 12),
+    )
+    assert code_all_drop != 0
+    assert err_all_drop.getvalue().startswith("Error:")
+    assert "Traceback" not in err_all_drop.getvalue()

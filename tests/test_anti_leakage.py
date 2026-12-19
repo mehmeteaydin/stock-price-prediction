@@ -129,3 +129,69 @@ def test_future_perturbation_invariance_all_groups() -> None:
     prefix_len = sum(1 for d in base_matrix.trading_dates if d <= cutoff_date)
     assert prefix_len > 0
     _assert_rows_identical(base_matrix.rows[:prefix_len], perturbed_matrix.rows[:prefix_len])
+
+
+def test_gold_and_gasoline_future_perturbation_zero_leakage() -> None:
+    """AC-3: Perturbing GC=F or RB=F observations at > t never alters macro rows <= t."""
+    dates: list[date] = []
+    cur = date(2024, 1, 2)
+    while len(dates) < 85:
+        if cur.weekday() < 5:
+            dates.append(cur)
+        cur += timedelta(days=1)
+    cutoff_date = dates[68]
+
+    base_ohlcv = tuple(
+        OHLCVRecord(
+            trading_date=d,
+            open=120.0 + idx * 0.4,
+            high=121.0 + idx * 0.4,
+            low=119.0 + idx * 0.4,
+            close=120.5 + idx * 0.4,
+            volume=1_000_000.0,
+        )
+        for idx, d in enumerate(dates)
+    )
+    statements = (
+        QuarterlyStatementSnapshot(
+            statement_name="quarterly_income_stmt",
+            period_end=dates[10],
+            metrics=(("Net Income", 20_000.0), ("Total Revenue", 80_000.0)),
+        ),
+    )
+
+    def _build_macros(perturb_commodities: bool) -> tuple[MacroSeries, ...]:
+        out: list[MacroSeries] = []
+        for sym in DEFAULT_MACRO_PROXIES:
+            recs: list[PriceRecord] = []
+            for idx, d in enumerate(dates):
+                if sym in {"GC=F", "RB=F"} and idx < 3:
+                    continue
+                base_val = 2000.0 + idx if sym == "GC=F" else (2.5 + 0.01 * idx)
+                if perturb_commodities and sym in {"GC=F", "RB=F"} and d > cutoff_date:
+                    base_val *= 100.0
+                recs.append(PriceRecord(trading_date=d, close=base_val))
+            out.append(MacroSeries(symbol=sym, records=tuple(recs)))
+        return tuple(out)
+
+    base_ds = MarketDataset(
+        ticker="AAPL",
+        ohlcv=base_ohlcv,
+        quarterly_statements=statements,
+        macro_series=_build_macros(perturb_commodities=False),
+        fetched_utc_date=dates[-1],
+    )
+    pert_ds = MarketDataset(
+        ticker="AAPL",
+        ohlcv=base_ohlcv,
+        quarterly_statements=statements,
+        macro_series=_build_macros(perturb_commodities=True),
+        fetched_utc_date=dates[-1],
+    )
+
+    base_matrix = build_feature_matrix(base_ds, feature_groups=("macro",))
+    pert_matrix = build_feature_matrix(pert_ds, feature_groups=("macro",))
+
+    prefix_len = sum(1 for d in base_matrix.trading_dates if d <= cutoff_date)
+    assert prefix_len > 0
+    _assert_rows_identical(base_matrix.rows[:prefix_len], pert_matrix.rows[:prefix_len])

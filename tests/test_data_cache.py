@@ -9,6 +9,7 @@ from stock_price_prediction.data import (
     DEFAULT_MACRO_SYMBOLS,
     cache_bundle_path,
     ingest_market_dataset,
+    save_cached_dataset,
     validate_cache_dir,
 )
 from stock_price_prediction.errors import DataValidationError
@@ -143,3 +144,43 @@ def test_cache_dir_traversal_rejected(tmp_path: Path) -> None:
     existing_file.write_text("x", encoding="utf-8")
     with pytest.raises(DataValidationError):
         validate_cache_dir(existing_file)
+
+
+def test_legacy_four_macro_cache_triggers_refetch_for_gold_and_gasoline(tmp_path: Path) -> None:
+    """AC-4: Cached bundles missing GC=F/RB=F trigger a cache miss and refresh with 6 proxies."""
+    cache_dir = tmp_path / "cache"
+    day_one = date(2026, 12, 12)
+    full_dataset = _sample_dataset(ticker="AAPL", fetched_date=day_one)
+    legacy_macros = tuple(
+        macro for macro in full_dataset.macro_series if macro.symbol not in {"GC=F", "RB=F"}
+    )
+    assert len(legacy_macros) == 4
+    legacy_dataset = MarketDataset(
+        ticker=full_dataset.ticker,
+        ohlcv=full_dataset.ohlcv,
+        quarterly_statements=full_dataset.quarterly_statements,
+        macro_series=legacy_macros,
+        fetched_utc_date=day_one,
+    )
+    save_cached_dataset(cache_dir, legacy_dataset)
+
+    provider = _CountingProvider()
+    reloaded = ingest_market_dataset(
+        "AAPL",
+        provider=provider,
+        cache_dir=cache_dir,
+        today_utc=day_one,
+        min_trading_days=5,
+    )
+    assert provider.calls == 1
+    assert {series.symbol for series in reloaded.macro_series} == set(DEFAULT_MACRO_SYMBOLS)
+
+    cached_hit = ingest_market_dataset(
+        "AAPL",
+        provider=provider,
+        cache_dir=cache_dir,
+        today_utc=day_one,
+        min_trading_days=5,
+    )
+    assert provider.calls == 1
+    assert cached_hit == reloaded

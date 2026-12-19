@@ -6,6 +6,7 @@ from pathlib import Path
 
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
+from matplotlib.patches import Patch
 
 from stock_price_prediction.errors import ReportingError
 from stock_price_prediction.reporting.formatter import (
@@ -22,6 +23,11 @@ _MODEL_STYLES: dict[str, tuple[str, str]] = {
     "HistGradientBoostingRegressor": ("#D97706", "-."),
 }
 _FALLBACK_COLOR: str = "#059669"
+_GROUP_COLORS: dict[str, str] = {
+    "technical": "#2563EB",
+    "fundamental": "#7C3AED",
+    "macro": "#0D9488",
+}
 
 
 def validate_charts_dir(charts_dir: Path) -> Path:
@@ -261,11 +267,84 @@ def render_metric_comparison_chart(
         fig.clear()
 
 
+def render_retained_features_chart(
+    report: MultiModelForecastReport,
+    output_path: Path,
+) -> Path:
+    """Render a headless PNG bar chart of features retained by training filtering."""
+    fs = report.feature_selection
+    if fs is None or not fs.retained:
+        raise ReportingError(
+            "Cannot render retained-features chart without retained feature selection metadata."
+        )
+    for item in fs.retained:
+        if not math.isfinite(item.target_abs_correlation):
+            raise ReportingError(
+                f"Feature '{item.name}' has non-finite target correlation metadata."
+            )
+
+    names = [item.name for item in fs.retained]
+    corrs = [item.target_abs_correlation for item in fs.retained]
+    colors = [_GROUP_COLORS.get(item.group, "#4B5563") for item in fs.retained]
+    y_positions = list(range(len(names)))
+    max_corr = max(corrs) if corrs else 0.0
+    filter_mode = "Filtered" if fs.enabled else "Unfiltered"
+
+    fig = Figure(figsize=(10.0, 7.5), dpi=150)
+    try:
+        ax = fig.subplots()
+        bars = ax.barh(y_positions, corrs, color=colors, edgecolor="#1F2937", height=0.68)
+        ax.set_yticks(y_positions)
+        ax.set_yticklabels(names, fontsize=8)
+        ax.invert_yaxis()
+        ax.set_xlim(0.0, max(max_corr * 1.18, 0.1))
+        ax.set_xlabel("Training |Pearson r| vs. Next Close")
+        ax.set_title(
+            f"{report.ticker} — {filter_mode} Retained Features "
+            f"({len(fs.retained)}/{fs.total_input_features} kept, "
+            f"{len(fs.dropped)} dropped)",
+            fontsize=11,
+            fontweight="bold",
+        )
+        ax.grid(True, axis="x", linestyle=":", alpha=0.4)
+        for bar, corr_val in zip(bars, corrs, strict=True):
+            ax.text(
+                bar.get_width() + max(max_corr * 0.012, 0.002),
+                bar.get_y() + bar.get_height() / 2.0,
+                f"{corr_val:.3f}",
+                va="center",
+                ha="left",
+                fontsize=7.5,
+            )
+
+        seen_groups = tuple(dict.fromkeys(item.group for item in fs.retained))
+        legend_handles = [
+            Patch(
+                facecolor=_GROUP_COLORS.get(grp, "#4B5563"),
+                edgecolor="#1F2937",
+                label=grp,
+            )
+            for grp in seen_groups
+        ]
+        if legend_handles:
+            ax.legend(handles=legend_handles, title="Feature Group", loc="lower right", fontsize=8)
+
+        fig.text(0.5, 0.01, DISCLAIMER, ha="center", va="bottom", fontsize=8, color="#4B5563")
+        fig.tight_layout(rect=(0.0, 0.04, 1.0, 1.0))
+        return _save_figure_png(
+            fig,
+            output_path,
+            title=f"{report.ticker} Retained Features",
+        )
+    finally:
+        fig.clear()
+
+
 def write_comparison_charts(
     report: MultiModelForecastReport,
     charts_dir: Path,
 ) -> ChartPaths:
-    """Validate charts_dir, write both ticker-prefixed PNG charts, and return their paths."""
+    """Validate charts_dir, write comparison PNG charts, and return their paths."""
     validated_dir = validate_charts_dir(charts_dir)
     _validate_report_for_charts(report)
     prefix = _safe_ticker_prefix(report.ticker)
@@ -282,7 +361,13 @@ def write_comparison_charts(
     metric_path = render_metric_comparison_chart(
         report, validated_dir / f"{prefix}_metric_comparison.png"
     )
+    retained_path: Path | None = None
+    if report.feature_selection is not None and report.feature_selection.retained:
+        retained_path = render_retained_features_chart(
+            report, validated_dir / f"{prefix}_retained_features.png"
+        )
     return ChartPaths(
         actual_vs_predicted=actual_path,
         metric_comparison=metric_path,
+        retained_features=retained_path,
     )

@@ -119,7 +119,7 @@ def test_end_to_end_mocked_three_year_ingestion_and_cache(tmp_path: Path) -> Non
     out_hit = tmp_path / "hit.json"
     out_refresh = tmp_path / "refresh.json"
 
-    # 1. Cache miss: fetches primary + 4 macro proxies (5 download calls) and writes cache
+    # 1. Cache miss: fetches primary + 6 macro proxies (7 download calls) and writes cache
     stdout_miss = io.StringIO()
     code_miss = run(
         [
@@ -136,8 +136,12 @@ def test_end_to_end_mocked_three_year_ingestion_and_cache(tmp_path: Path) -> Non
         today_utc=ref_day,
     )
     assert code_miss == 0
-    assert fake_yf.download_calls == 5
-    assert cache_bundle_path(cache_dir, "AAPL").is_file()
+    assert fake_yf.download_calls == 7
+    cache_file = cache_bundle_path(cache_dir, "AAPL")
+    assert cache_file.is_file()
+    cached_payload = json.loads(cache_file.read_text(encoding="utf-8"))
+    cached_symbols = {item["symbol"] for item in cached_payload["macro_series"]}
+    assert {"GC=F", "RB=F"}.issubset(cached_symbols)
 
     # 2. Cache hit: zero additional provider calls, byte-identical JSON
     stdout_hit = io.StringIO()
@@ -156,11 +160,11 @@ def test_end_to_end_mocked_three_year_ingestion_and_cache(tmp_path: Path) -> Non
         today_utc=ref_day,
     )
     assert code_hit == 0
-    assert fake_yf.download_calls == 5
+    assert fake_yf.download_calls == 7
     assert out_hit.read_text(encoding="utf-8") == out_miss.read_text(encoding="utf-8")
     assert stdout_hit.getvalue() == stdout_miss.getvalue()
 
-    # 3. Refresh cache: bypasses cache and re-fetches (+5 calls)
+    # 3. Refresh cache: bypasses cache and re-fetches (+7 calls)
     code_refresh = run(
         [
             "--ticker",
@@ -177,7 +181,7 @@ def test_end_to_end_mocked_three_year_ingestion_and_cache(tmp_path: Path) -> Non
         today_utc=ref_day,
     )
     assert code_refresh == 0
-    assert fake_yf.download_calls == 10
+    assert fake_yf.download_calls == 14
     payload = json.loads(out_refresh.read_text(encoding="utf-8"))
     assert payload["ticker"] == "AAPL"
     assert payload["selected_model"] in {

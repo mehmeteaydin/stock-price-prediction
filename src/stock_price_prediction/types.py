@@ -127,6 +127,37 @@ class ModelComparisonEntry:
 
 
 @dataclass(frozen=True, slots=True)
+class RetainedFeatureEntry:
+    """Surviving engineered feature retained by training-window filtering."""
+
+    name: str
+    group: str
+    target_abs_correlation: float
+
+
+@dataclass(frozen=True, slots=True)
+class DroppedFeatureEntry:
+    """Eliminated engineered feature and training-window drop reason."""
+
+    name: str
+    group: str
+    reason: str
+    correlated_with: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class FeatureSelectionSummary:
+    """Summary of training-window variance and correlation feature filtering."""
+
+    enabled: bool
+    min_variance: float
+    max_correlation: float
+    total_input_features: int
+    retained: tuple[RetainedFeatureEntry, ...]
+    dropped: tuple[DroppedFeatureEntry, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class MultiModelForecastReport:
     """Chronological 70/15/15 comparison report and next-day forecast."""
 
@@ -141,3 +172,4 @@ class MultiModelForecastReport:
     test_actuals: tuple[float, ...]
     models: tuple[ModelComparisonEntry, ...]
     random_state: int
+    feature_selection: FeatureSelectionSummary | None = None

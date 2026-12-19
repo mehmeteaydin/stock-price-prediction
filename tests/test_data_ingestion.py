@@ -140,7 +140,7 @@ def test_quarterly_fundamentals_never_use_ticker_info() -> None:
     assert len(dataset.quarterly_statements) == 2
     assert dataset.quarterly_statements[0].statement_name == "quarterly_income_stmt"
     assert dataset.quarterly_statements[0].period_end == date(2025, 9, 30)
-    assert len(dataset.macro_series) == 4
+    assert len(dataset.macro_series) == 6
     for _, kwargs in fake_yf.download_calls:
         assert kwargs["auto_adjust"] is True
         assert kwargs["threads"] is False
@@ -215,3 +215,30 @@ def test_provider_and_macro_failures_fail_fast() -> None:
     )
     with pytest.raises(DataFetchError):
         empty_stmt_provider.fetch_market_dataset("AAPL", today_utc=date(2026, 12, 12))
+
+
+def test_ingestion_fetches_gold_and_gasoline_macro_proxies() -> None:
+    """AC-1: Ingestion includes GC=F (Gold) and RB=F (Gasoline) without reading .info."""
+    assert "GC=F" in DEFAULT_MACRO_SYMBOLS
+    assert "RB=F" in DEFAULT_MACRO_SYMBOLS
+    assert len(DEFAULT_MACRO_SYMBOLS) == 6
+
+    downloads: dict[str, pd.DataFrame] = {"AAPL": _make_ohlcv_frame(rows=505, ticker="AAPL")}
+    for sym in DEFAULT_MACRO_SYMBOLS:
+        downloads[sym] = _make_macro_frame(sym, rows=505)
+    statements = {
+        "quarterly_income_stmt": pd.DataFrame(
+            {pd.Timestamp("2025-12-31", tz="UTC"): [100_000.0]},
+            index=["Total Revenue"],
+        )
+    }
+    fake_yf = _FakeYFClient(downloads=downloads, statements=statements)
+    provider = YFinanceProvider(yf_client=fake_yf)
+
+    dataset = provider.fetch_market_dataset("AAPL", today_utc=date(2026, 12, 12))
+    symbols = [series.symbol for series in dataset.macro_series]
+    assert symbols == list(DEFAULT_MACRO_SYMBOLS)
+    by_symbol = {series.symbol: series for series in dataset.macro_series}
+    assert len(by_symbol["GC=F"].records) == 505
+    assert by_symbol["GC=F"].records[0].close > 0.0
+    assert len(by_symbol["RB=F"].records) == 505

@@ -3,6 +3,7 @@
 from stock_price_prediction.reporting.charts import (
     render_actual_vs_predicted_chart,
     render_metric_comparison_chart,
+    render_retained_features_chart,
     validate_charts_dir,
     write_comparison_charts,
 )
@@ -30,6 +31,7 @@ __all__ = [
     "format_summary",
     "render_actual_vs_predicted_chart",
     "render_metric_comparison_chart",
+    "render_retained_features_chart",
     "validate_charts_dir",
     "validate_output_path",
     "write_comparison_charts",

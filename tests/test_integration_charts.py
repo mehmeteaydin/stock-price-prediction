@@ -188,24 +188,34 @@ def test_end_to_end_three_year_cli_with_charts(tmp_path: Path) -> None:
 
     actual_a = charts_a / "aapl_actual_vs_predicted.png"
     metric_a = charts_a / "aapl_metric_comparison.png"
+    retained_a = charts_a / "aapl_retained_features.png"
     actual_b = charts_b / "aapl_actual_vs_predicted.png"
     metric_b = charts_b / "aapl_metric_comparison.png"
+    retained_b = charts_b / "aapl_retained_features.png"
 
     assert actual_a.is_file()
     assert metric_a.is_file()
+    assert retained_a.is_file()
+    assert retained_b.is_file()
     assert _read_png_dimensions(actual_a) == (1500, 825)
     assert _read_png_dimensions(metric_a) == (1500, 1050)
+    assert _read_png_dimensions(retained_a) == (1500, 1125)
     assert actual_a.read_bytes() == actual_b.read_bytes()
     assert metric_a.read_bytes() == metric_b.read_bytes()
+    assert retained_a.read_bytes() == retained_b.read_bytes()
     assert "matplotlib.pyplot" not in sys.modules
 
     out_text = stdout_a.getvalue()
     assert "Charts:" in out_text
     assert str(actual_a) in out_text
     assert str(metric_a) in out_text
+    assert str(retained_a) in out_text
     assert DISCLAIMER in out_text
 
     payload = json.loads(json_a.read_text(encoding="utf-8"))
     assert payload["split_sizes"] == {"train": 494, "validation": 105, "test": 107}
+    assert payload["feature_selection"]["enabled"] is True
+    assert payload["feature_selection"]["retained_count"] < 34
+    assert payload["feature_selection"]["dropped_count"] > 0
     assert payload["notice"] == DISCLAIMER
     assert payload["disclaimer"] == DISCLAIMER

@@ -10,6 +10,8 @@ from stock_price_prediction.features.macro import (
     DEFAULT_MACRO_PROXIES,
     MACRO_FEATURE_NAMES,
     build_macro_features,
+    macro_feature_names,
+    validate_macro_proxies,
 )
 from stock_price_prediction.features.pipeline import (
     VALID_FEATURE_GROUPS,
@@ -41,4 +43,6 @@ __all__ = [
     "build_supervised_dataset",
     "build_technical_features",
     "extract_latest_close",
+    "macro_feature_names",
+    "validate_macro_proxies",
 ]

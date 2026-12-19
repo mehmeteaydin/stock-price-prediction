@@ -16,6 +16,8 @@ from stock_price_prediction.features import (
     build_fundamental_features,
     build_macro_features,
     build_supervised_dataset,
+    macro_feature_names,
+    validate_macro_proxies,
 )
 from stock_price_prediction.types import (
     MacroSeries,
@@ -283,3 +285,70 @@ def test_feature_pipeline_determinism() -> None:
             assert (math.isnan(val_a) and math.isnan(val_b)) or val_a == val_b
     for val_a, val_b in zip(sup_a.inference_features, sup_b.inference_features, strict=True):
         assert (math.isnan(val_a) and math.isnan(val_b)) or val_a == val_b
+
+
+def test_gold_and_gasoline_macro_features_and_subset_filtering() -> None:
+    """AC-2: Gold/Gasoline compute forward-only level + 5d return and support proxy filtering."""
+    assert DEFAULT_MACRO_PROXIES == ("^TNX", "^VIX", "^GSPC", "DX-Y.NYB", "GC=F", "RB=F")
+    assert len(MACRO_FEATURE_NAMES) == 12
+    assert MACRO_FEATURE_NAMES[-4:] == (
+        "macro_gold_level",
+        "macro_gold_return_5d",
+        "macro_gasoline_level",
+        "macro_gasoline_return_5d",
+    )
+
+    dates = _trading_dates(8)
+    series_by_symbol: dict[str, MacroSeries] = {
+        sym: MacroSeries(
+            symbol=sym,
+            records=tuple(PriceRecord(trading_date=d, close=10.0 + i) for i, d in enumerate(dates)),
+        )
+        for sym in ("^TNX", "^VIX", "^GSPC", "DX-Y.NYB")
+    }
+    series_by_symbol["GC=F"] = MacroSeries(
+        symbol="GC=F",
+        records=(
+            PriceRecord(trading_date=dates[1], close=2000.0),
+            PriceRecord(trading_date=dates[6], close=2100.0),
+        ),
+    )
+    series_by_symbol["RB=F"] = MacroSeries(
+        symbol="RB=F",
+        records=tuple(
+            PriceRecord(trading_date=d, close=2.0 + 0.1 * i) for i, d in enumerate(dates)
+        ),
+    )
+
+    rows = build_macro_features(dates, tuple(series_by_symbol.values()))
+    row0 = dict(zip(MACRO_FEATURE_NAMES, rows[0], strict=True))
+    row5 = dict(zip(MACRO_FEATURE_NAMES, rows[5], strict=True))
+    row6 = dict(zip(MACRO_FEATURE_NAMES, rows[6], strict=True))
+
+    assert math.isnan(row0["macro_gold_level"])
+    assert math.isnan(row5["macro_gold_return_5d"])
+    assert row5["macro_gold_level"] == pytest.approx(2000.0)
+    assert row6["macro_gold_level"] == pytest.approx(2100.0)
+    assert row6["macro_gold_return_5d"] == pytest.approx((2100.0 / 2000.0) - 1.0)
+    assert row5["macro_gasoline_level"] == pytest.approx(2.5)
+    assert row5["macro_gasoline_return_5d"] == pytest.approx((2.5 / 2.0) - 1.0)
+
+    baseline_proxies = ("^TNX", "^VIX", "^GSPC", "DX-Y.NYB")
+    dataset = _sample_dataset(rows=70)
+    sup_6 = build_supervised_dataset(dataset, feature_groups=("technical", "macro"))
+    sup_4 = build_supervised_dataset(
+        dataset,
+        feature_groups=("technical", "macro"),
+        macro_proxies=baseline_proxies,
+    )
+    assert sup_6.feature_names == TECHNICAL_FEATURE_NAMES + MACRO_FEATURE_NAMES
+    assert sup_4.feature_names == TECHNICAL_FEATURE_NAMES + macro_feature_names(baseline_proxies)
+    assert len(sup_6.features[0]) == len(TECHNICAL_FEATURE_NAMES) + 12
+    assert len(sup_4.features[0]) == len(TECHNICAL_FEATURE_NAMES) + 8
+
+    with pytest.raises(DataValidationError):
+        validate_macro_proxies(())
+    with pytest.raises(DataValidationError):
+        validate_macro_proxies(("^TNX", "CL=F"))
+    with pytest.raises(DataValidationError):
+        validate_macro_proxies(("GC=F", "GC=F"))

@@ -1,5 +1,6 @@
 """Unit tests for headless OOP Matplotlib model comparison PNG charts."""
 
+import json
 import struct
 import sys
 from datetime import date
@@ -9,15 +10,21 @@ import pytest
 
 from stock_price_prediction.errors import ReportingError
 from stock_price_prediction.reporting import (
+    format_comparison_json,
+    format_comparison_summary,
     render_actual_vs_predicted_chart,
     render_metric_comparison_chart,
+    render_retained_features_chart,
     validate_charts_dir,
     write_comparison_charts,
 )
 from stock_price_prediction.types import (
+    DroppedFeatureEntry,
     EvaluationMetrics,
+    FeatureSelectionSummary,
     ModelComparisonEntry,
     MultiModelForecastReport,
+    RetainedFeatureEntry,
 )
 
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
@@ -165,3 +172,96 @@ def test_charts_reproducible_bytes_and_validation_errors(tmp_path: Path) -> None
     )
     with pytest.raises(ReportingError):
         write_comparison_charts(mismatch_report, tmp_path / "mismatch")
+
+
+def test_retained_features_chart_renders_reproducible_png_and_json_summary(
+    tmp_path: Path,
+) -> None:
+    """AC-3, AC-4: Retained-features bar PNG (1500x1125) and JSON/text summary outputs."""
+    base = _sample_report()
+    fs_summary = FeatureSelectionSummary(
+        enabled=True,
+        min_variance=1e-12,
+        max_correlation=0.95,
+        total_input_features=5,
+        retained=(
+            RetainedFeatureEntry(
+                name="close_ma_5",
+                group="technical",
+                target_abs_correlation=0.912,
+            ),
+            RetainedFeatureEntry(
+                name="macro_gc_f_close",
+                group="macro",
+                target_abs_correlation=0.645,
+            ),
+            RetainedFeatureEntry(
+                name="fund_revenue_ttm",
+                group="fundamental",
+                target_abs_correlation=0.411,
+            ),
+        ),
+        dropped=(
+            DroppedFeatureEntry(
+                name="macro_flat",
+                group="macro",
+                reason="low_variance",
+                correlated_with=None,
+            ),
+            DroppedFeatureEntry(
+                name="close_ma_10",
+                group="technical",
+                reason="high_correlation",
+                correlated_with="close_ma_5",
+            ),
+        ),
+    )
+    report = MultiModelForecastReport(
+        ticker=base.ticker,
+        last_trading_date=base.last_trading_date,
+        last_close=base.last_close,
+        selected_model=base.selected_model,
+        predicted_close=base.predicted_close,
+        split_sizes=base.split_sizes,
+        feature_groups=base.feature_groups,
+        test_dates=base.test_dates,
+        test_actuals=base.test_actuals,
+        models=base.models,
+        random_state=base.random_state,
+        feature_selection=fs_summary,
+    )
+
+    with pytest.raises(ReportingError):
+        render_retained_features_chart(base, tmp_path / "missing_fs.png")
+
+    paths_a = write_comparison_charts(report, tmp_path / "charts_a")
+    paths_b = write_comparison_charts(report, tmp_path / "charts_b")
+
+    assert paths_a.retained_features == tmp_path / "charts_a" / "aapl_retained_features.png"
+    assert paths_b.retained_features == tmp_path / "charts_b" / "aapl_retained_features.png"
+    assert paths_a.retained_features.is_file()
+    assert paths_a.retained_features.read_bytes()[:8] == _PNG_SIGNATURE
+    assert _read_png_dimensions(paths_a.retained_features) == (1500, 1125)
+    assert paths_a.retained_features.read_bytes() == paths_b.retained_features.read_bytes()
+    assert "matplotlib.pyplot" not in sys.modules
+
+    text_summary = format_comparison_summary(report)
+    assert "Feature filter: enabled=true (retained 3/5, dropped 2" in text_summary
+    assert (
+        "Retained features: close_ma_5[technical, |r|=0.912], "
+        "macro_gc_f_close[macro, |r|=0.645], "
+        "fund_revenue_ttm[fundamental, |r|=0.411]"
+    ) in text_summary
+    assert (
+        "Dropped features: macro_flat[macro: low_variance], "
+        "close_ma_10[technical: high_correlation -> close_ma_5]"
+    ) in text_summary
+
+    json_payload = json.loads(format_comparison_json(report))
+    fs_json = json_payload["feature_selection"]
+    assert fs_json["enabled"] is True
+    assert fs_json["total_input_features"] == 5
+    assert fs_json["retained_count"] == 3
+    assert fs_json["dropped_count"] == 2
+    assert fs_json["retained"][0]["name"] == "close_ma_5"
+    assert fs_json["dropped"][1]["correlated_with"] == "close_ma_5"
