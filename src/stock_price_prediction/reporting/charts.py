@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
-from matplotlib.patches import Patch
+from matplotlib.patches import Patch, Rectangle
 
 from stock_price_prediction.errors import ReportingError
 from stock_price_prediction.reporting.formatter import (
@@ -412,18 +412,53 @@ def render_model_distributions_chart(
             (axes[1], "RMSE Distribution (lower is better)", "RMSE", rmse_series),
         )
         for ax, panel_title, ylabel, series_list in panels:
-            bp = ax.boxplot(
-                series_list,
-                tick_labels=labels,
-                patch_artist=True,
-                showfliers=False,
-                medianprops={"color": "#111827", "linewidth": 1.4},
-            )
-            for patch, color in zip(bp["boxes"], colors, strict=True):
-                patch.set_facecolor(color)
-                patch.set_alpha(0.35)
-                patch.set_edgecolor("#1F2937")
             for idx, (vals, color) in enumerate(zip(series_list, colors, strict=True), start=1):
+                arr = np.asarray(vals, dtype=np.float64)
+                q1, med, q3 = np.percentile(arr, [25.0, 50.0, 75.0])
+                iqr = float(q3 - q1)
+                low_bound = float(q1) - 1.5 * iqr
+                high_bound = float(q3) + 1.5 * iqr
+                whisker_vals_low = arr[arr >= low_bound]
+                whisker_vals_high = arr[arr <= high_bound]
+                w_low = float(np.min(whisker_vals_low)) if whisker_vals_low.size else float(q1)
+                w_high = float(np.max(whisker_vals_high)) if whisker_vals_high.size else float(q3)
+                box_half = 0.28
+                # Draw pure OOP boxplot (Rectangle + lines) so matplotlib.pyplot is never imported.
+                box = Rectangle(
+                    (idx - box_half, float(q1)),
+                    box_half * 2.0,
+                    max(iqr, 0.0),
+                    facecolor=color,
+                    alpha=0.35,
+                    edgecolor="#1F2937",
+                    linewidth=1.0,
+                    zorder=2,
+                )
+                ax.add_patch(box)
+                ax.plot(
+                    [idx - box_half, idx + box_half],
+                    [float(med), float(med)],
+                    color="#111827",
+                    linewidth=1.5,
+                    zorder=4,
+                )
+                ax.plot([idx, idx], [w_low, float(q1)], color="#1F2937", linewidth=1.0, zorder=1)
+                ax.plot([idx, idx], [float(q3), w_high], color="#1F2937", linewidth=1.0, zorder=1)
+                cap_half = 0.14
+                ax.plot(
+                    [idx - cap_half, idx + cap_half],
+                    [w_low, w_low],
+                    color="#1F2937",
+                    linewidth=1.0,
+                    zorder=1,
+                )
+                ax.plot(
+                    [idx - cap_half, idx + cap_half],
+                    [w_high, w_high],
+                    color="#1F2937",
+                    linewidth=1.0,
+                    zorder=1,
+                )
                 offsets = np.linspace(-0.15, 0.15, len(vals)) if len(vals) > 1 else np.array([0.0])
                 ax.scatter(
                     np.full(len(vals), float(idx)) + offsets,
@@ -434,6 +469,9 @@ def render_model_distributions_chart(
                     edgecolors="none",
                     zorder=3,
                 )
+            ax.set_xticks(list(range(1, len(labels) + 1)))
+            ax.set_xticklabels(labels, fontsize=9)
+            ax.set_xlim(0.4, len(labels) + 0.6)
             ax.set_title(panel_title, fontsize=10, fontweight="bold")
             ax.set_ylabel(ylabel, fontsize=9)
             ax.grid(True, axis="y", linestyle=":", alpha=0.4)

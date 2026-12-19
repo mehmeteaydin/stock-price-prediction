@@ -188,12 +188,16 @@ def test_end_to_end_mocked_three_year_ingestion_and_cache(tmp_path: Path) -> Non
         "NaiveBaseline",
         "Ridge",
         "HistGradientBoostingRegressor",
+        "RandomForest",
+        "MLP",
     }
     assert payload["model_name"] == payload["selected_model"]
     assert set(payload["models"].keys()) == {
         "NaiveBaseline",
         "Ridge",
         "HistGradientBoostingRegressor",
+        "RandomForest",
+        "MLP",
     }
     assert payload["notice"] == DISCLAIMER
     assert payload["disclaimer"] == DISCLAIMER

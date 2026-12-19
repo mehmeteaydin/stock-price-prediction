@@ -180,7 +180,13 @@ def test_end_to_end_three_year_multi_model_cli(tmp_path: Path) -> None:
     assert payload["split_sizes"] == {"train": 494, "validation": 105, "test": 107}
 
     models = payload["models"]
-    expected_models = ["NaiveBaseline", "Ridge", "HistGradientBoostingRegressor"]
+    expected_models = [
+        "NaiveBaseline",
+        "Ridge",
+        "HistGradientBoostingRegressor",
+        "RandomForest",
+        "MLP",
+    ]
     assert list(models.keys()) == expected_models or set(models.keys()) == set(expected_models)
     for model_name in expected_models:
         entry = models[model_name]
