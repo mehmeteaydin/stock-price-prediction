@@ -62,3 +62,54 @@ def split_train_val_test(
         train_end=train_end,
         val_end=val_end,
     )
+
+
+@dataclass(frozen=True, slots=True)
+class WalkForwardFold:
+    """Single expanding chronological walk-forward fold boundary."""
+
+    fold_index: int
+    train_end: int
+    test_start: int
+    test_end: int
+
+
+def split_walk_forward(
+    n_rows: int,
+    n_folds: int,
+    *,
+    min_train_ratio: float = 0.50,
+) -> tuple[WalkForwardFold, ...]:
+    """Partition trailing evaluation rows into N contiguous expanding walk-forward folds."""
+    if isinstance(n_rows, bool) or n_rows < 0:
+        raise DataValidationError(f"Row count must be non-negative, got {n_rows}.")
+    if isinstance(n_folds, bool) or n_folds < 5:
+        raise DataValidationError(f"n_folds must be an integer >= 5, got {n_folds}.")
+    if not math.isfinite(min_train_ratio) or min_train_ratio <= 0.0 or min_train_ratio >= 1.0:
+        raise DataValidationError(
+            f"min_train_ratio must be finite and in (0, 1), got {min_train_ratio}."
+        )
+
+    initial_train = max(int(n_rows * min_train_ratio), 10)
+    eval_rows = n_rows - initial_train
+    if eval_rows < n_folds:
+        raise InsufficientHistoryError(
+            f"Need at least {n_folds} trailing evaluation rows after {initial_train} "
+            f"initial training rows; got {n_rows} total supervised rows."
+        )
+
+    base_size, remainder = divmod(eval_rows, n_folds)
+    folds: list[WalkForwardFold] = []
+    cursor = initial_train
+    for fold_idx in range(n_folds):
+        fold_len = base_size + (1 if fold_idx < remainder else 0)
+        folds.append(
+            WalkForwardFold(
+                fold_index=fold_idx,
+                train_end=cursor,
+                test_start=cursor,
+                test_end=cursor + fold_len,
+            )
+        )
+        cursor += fold_len
+    return tuple(folds)
