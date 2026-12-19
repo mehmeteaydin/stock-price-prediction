@@ -1,6 +1,6 @@
 # Spec 0008 — Multi-Model Repeated Statistical Benchmark and Hypothesis Testing
 
-- Status: In progress
+- Status: Shipped
 - Mode: lite
 - Plan: `specs/plans/0008-plan.md`
 - Self-critique: done (model roster, repeated-run protocol, and statistical tests confirmed by human decision)
@@ -45,20 +45,20 @@ none — no user interface (CLI-only tool; benchmark options, statistical output
 - **Out of scope:** Deep learning sequence architectures (`LSTM`, `GRU`, `Transformer`), automated hyperparameter optimization (grid/random/Bayesian search), multi-ticker portfolio benchmarking, and live/paper trade execution.
 
 ## Acceptance criteria
-- [ ] AC-1 — `RandomForest` and `MLP` models train with train-only preprocessing, handle `NaN` inputs cleanly, respect `random_state` reproducibility (identical output for equal seeds, distinct stochastic predictions across seeds where applicable), and integrate cleanly into the 5-model evaluation report alongside `NaiveBaseline`, `Ridge`, and `HistGradientBoostingRegressor`.
-- [ ] AC-2 — Leak-free repeated benchmark (`walk-forward` and `multi-seed` modes) produces `N` paired metric runs per model; perturbing any future fold or test window never alters earlier folds' feature filter masks, scalers, predictions, or metrics (`BR-3`, `BR-4`).
-- [ ] AC-3 — Statistical analysis computes accurate descriptive stats (`mean`, `std`, `median`, `iqr`, `min`, `max`, `95% CI`), Shapiro-Wilk normality check, Friedman omnibus test, pairwise paired Wilcoxon signed-rank tests with Holm-Bonferroni adjusted `p`-values and Cohen's `d` effect size, Diebold-Mariano Newey-West HAC test on daily error series, and one-sided Directional Accuracy Binomial test ($H_0: p = 0.50$), handling constant/zero-difference pairs cleanly without `NaN` or exceptions.
-- [ ] AC-4 — Benchmark CLI outputs (stdout summary, `--output-json`, `--output-csv`) deterministically report all 5 models' summary statistics, raw per-run scores, omnibus and pairwise hypothesis test verdicts, Diebold-Mariano and Binomial results, and the `BR-8` non-advisory notice.
-- [ ] AC-5 — Passing `--charts-dir <dir>` in benchmark mode renders reproducible headless OOP `<ticker_lower>_model_distributions.png` and `<ticker_lower>_hypothesis_matrix.png` (zero `matplotlib.pyplot`, `BR-8` footer, byte-identical repeated output); omitting `--charts-dir` writes no PNG files.
-- [ ] AC-6 — CLI validation rejects `--benchmark-runs < 5`, invalid/non-finite `--alpha`, `--benchmark-mode`/`--alpha` without `--benchmark-runs`, `--input` combined with benchmark flags, unsafe `--charts-dir`, or insufficient history for `N` folds before ingestion/training (`Error: ...`, zero traceback, non-zero exit); AST boundary checks enforce `reporting/` and `evaluation/` isolation.
-- [ ] AC-7 — `./scripts/check --fast` and `./scripts/check` (including an offline slow integration test executing `--benchmark-runs 20` on 756-day data and verifying statistical JSON/CSV and both PNG charts) pass offline with `Residue: clean (fast + full)`.
+- [x] AC-1 — `RandomForest` and `MLP` models train with train-only preprocessing, handle `NaN` inputs cleanly, respect `random_state` reproducibility (identical output for equal seeds, distinct stochastic predictions across seeds where applicable), and integrate cleanly into the 5-model evaluation report alongside `NaiveBaseline`, `Ridge`, and `HistGradientBoostingRegressor`.
+- [x] AC-2 — Leak-free repeated benchmark (`walk-forward` and `multi-seed` modes) produces `N` paired metric runs per model; perturbing any future fold or test window never alters earlier folds' feature filter masks, scalers, predictions, or metrics (`BR-3`, `BR-4`).
+- [x] AC-3 — Statistical analysis computes accurate descriptive stats (`mean`, `std`, `median`, `iqr`, `min`, `max`, `95% CI`), Shapiro-Wilk normality check, Friedman omnibus test, pairwise paired Wilcoxon signed-rank tests with Holm-Bonferroni adjusted `p`-values and Cohen's `d` effect size, Diebold-Mariano Newey-West HAC test on daily error series, and one-sided Directional Accuracy Binomial test ($H_0: p = 0.50$), handling constant/zero-difference pairs cleanly without `NaN` or exceptions.
+- [x] AC-4 — Benchmark CLI outputs (stdout summary, `--output-json`, `--output-csv`) deterministically report all 5 models' summary statistics, raw per-run scores, omnibus and pairwise hypothesis test verdicts, Diebold-Mariano and Binomial results, and the `BR-8` non-advisory notice.
+- [x] AC-5 — Passing `--charts-dir <dir>` in benchmark mode renders reproducible headless OOP `<ticker_lower>_model_distributions.png` and `<ticker_lower>_hypothesis_matrix.png` (zero `matplotlib.pyplot`, `BR-8` footer, byte-identical repeated output); omitting `--charts-dir` writes no PNG files.
+- [x] AC-6 — CLI validation rejects `--benchmark-runs < 5`, invalid/non-finite `--alpha`, `--benchmark-mode`/`--alpha` without `--benchmark-runs`, `--input` combined with benchmark flags, unsafe `--charts-dir`, or insufficient history for `N` folds before ingestion/training (`Error: ...`, zero traceback, non-zero exit); AST boundary checks enforce `reporting/` and `evaluation/` isolation.
+- [x] AC-7 — `./scripts/check --fast` and `./scripts/check` (including an offline slow integration test executing `--benchmark-runs 20` on 756-day data and verifying statistical JSON/CSV and both PNG charts) pass offline with `Residue: clean (fast + full)`.
 
 ## Definition of Done
-- [ ] Every acceptance criterion mapped to proof (test or reproducible observation)
-- [ ] `scripts/check` green
-- [ ] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
-- [ ] Docs / ADRs updated if behavior or architecture changed
-- [ ] Spec moved to `specs/done/` (it becomes immutable there)
+- [x] Every acceptance criterion mapped to proof (test or reproducible observation)
+- [x] `scripts/check` green
+- [x] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
+- [x] Docs / ADRs updated if behavior or architecture changed
+- [x] Spec moved to `specs/done/` (it becomes immutable there)
 
 ## Scorecard (fill at ship — honest numbers make the process improvable)
 | Metric | Value |
