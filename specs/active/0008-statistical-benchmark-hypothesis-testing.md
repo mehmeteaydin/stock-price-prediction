@@ -1,6 +1,6 @@
 # Spec 0008 — Multi-Model Repeated Statistical Benchmark and Hypothesis Testing
 
-- Status: Draft
+- Status: Approved
 - Mode: lite
 - Plan: `specs/plans/0008-plan.md`
 - Self-critique: done (model roster, repeated-run protocol, and statistical tests confirmed by human decision)
