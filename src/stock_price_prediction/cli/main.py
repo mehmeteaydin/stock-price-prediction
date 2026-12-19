@@ -15,9 +15,14 @@ from stock_price_prediction.data import (
 )
 from stock_price_prediction.errors import DataValidationError, StockPredictionError
 from stock_price_prediction.evaluation import (
+    DEFAULT_BENCHMARK_ALPHA,
     DEFAULT_MAX_CORRELATION,
     DEFAULT_MIN_VARIANCE,
+    MIN_BENCHMARK_RUNS,
+    VALID_BENCHMARK_MODES,
     evaluate_and_forecast,
+    run_statistical_benchmark,
+    validate_benchmark_params,
     validate_filter_thresholds,
 )
 from stock_price_prediction.features import (
@@ -28,11 +33,16 @@ from stock_price_prediction.features import (
 )
 from stock_price_prediction.models import NaiveBaseline
 from stock_price_prediction.reporting import (
+    BenchmarkChartPaths,
     ChartPaths,
+    format_benchmark_summary,
     format_comparison_summary,
     format_summary,
     validate_charts_dir,
     validate_output_path,
+    write_benchmark_charts,
+    write_benchmark_csv_report,
+    write_benchmark_json_report,
     write_comparison_charts,
     write_comparison_csv_report,
     write_comparison_json_report,
@@ -118,6 +128,30 @@ def build_parser() -> argparse.ArgumentParser:
             f"(default: {DEFAULT_MAX_CORRELATION})."
         ),
     )
+    parser.add_argument(
+        "--benchmark-runs",
+        type=int,
+        default=None,
+        help=(
+            f"Run repeated statistical benchmark & hypothesis tests (N >= {MIN_BENCHMARK_RUNS}, "
+            "e.g. 20 or 30)."
+        ),
+    )
+    parser.add_argument(
+        "--benchmark-mode",
+        choices=VALID_BENCHMARK_MODES,
+        default=None,
+        help="Repeated benchmark protocol when --benchmark-runs is set (default: walk-forward).",
+    )
+    parser.add_argument(
+        "--alpha",
+        type=float,
+        default=None,
+        help=(
+            "Significance level for benchmark hypothesis tests "
+            f"(default: {DEFAULT_BENCHMARK_ALPHA})."
+        ),
+    )
     return parser
 
 
@@ -195,6 +229,14 @@ def run(
                     "Feature filtering options are only supported on multi-model runs "
                     "without --input."
                 )
+            if (
+                args.benchmark_runs is not None
+                or args.benchmark_mode is not None
+                or args.alpha is not None
+            ):
+                raise DataValidationError(
+                    "Benchmark options are only supported on multi-model runs without --input."
+                )
             series = load_close_csv(Path(args.input), args.ticker)
             model = NaiveBaseline().fit(series)
             predicted_close = model.predict_next_close()
@@ -225,6 +267,20 @@ def run(
                 else float(args.max_correlation)
             )
             validate_filter_thresholds(min_variance, max_correlation)
+            benchmark_params: tuple[int, str, float] | None = None
+            if args.benchmark_runs is None:
+                if args.benchmark_mode is not None or args.alpha is not None:
+                    raise DataValidationError(
+                        "--benchmark-mode and --alpha require --benchmark-runs."
+                    )
+            else:
+                bench_mode = (
+                    "walk-forward" if args.benchmark_mode is None else str(args.benchmark_mode)
+                )
+                bench_alpha = DEFAULT_BENCHMARK_ALPHA if args.alpha is None else float(args.alpha)
+                benchmark_params = validate_benchmark_params(
+                    args.benchmark_runs, bench_mode, bench_alpha
+                )
             dataset = ingest_market_dataset(
                 args.ticker,
                 provider=provider,
@@ -237,21 +293,42 @@ def run(
                 feature_groups=feature_groups,
                 macro_proxies=macro_proxies,
             )
-            report = evaluate_and_forecast(
-                supervised,
-                dataset.to_close_series(),
-                enable_feature_filter=not bool(args.no_feature_filter),
-                min_variance=min_variance,
-                max_correlation=max_correlation,
-            )
-            if json_output_path is not None:
-                write_comparison_json_report(report, json_output_path)
-            if csv_output_path is not None:
-                write_comparison_csv_report(report, csv_output_path)
-            chart_paths: ChartPaths | None = None
-            if charts_dir is not None:
-                chart_paths = write_comparison_charts(report, charts_dir)
-            out.write(format_comparison_summary(report, chart_paths=chart_paths))
+            if benchmark_params is not None:
+                n_runs, bench_mode, bench_alpha = benchmark_params
+                bench_report = run_statistical_benchmark(
+                    supervised,
+                    dataset.to_close_series(),
+                    n_runs=n_runs,
+                    mode=bench_mode,
+                    alpha=bench_alpha,
+                    enable_feature_filter=not bool(args.no_feature_filter),
+                    min_variance=min_variance,
+                    max_correlation=max_correlation,
+                )
+                if json_output_path is not None:
+                    write_benchmark_json_report(bench_report, json_output_path)
+                if csv_output_path is not None:
+                    write_benchmark_csv_report(bench_report, csv_output_path)
+                bench_charts: BenchmarkChartPaths | None = None
+                if charts_dir is not None:
+                    bench_charts = write_benchmark_charts(bench_report, charts_dir)
+                out.write(format_benchmark_summary(bench_report, chart_paths=bench_charts))
+            else:
+                report = evaluate_and_forecast(
+                    supervised,
+                    dataset.to_close_series(),
+                    enable_feature_filter=not bool(args.no_feature_filter),
+                    min_variance=min_variance,
+                    max_correlation=max_correlation,
+                )
+                if json_output_path is not None:
+                    write_comparison_json_report(report, json_output_path)
+                if csv_output_path is not None:
+                    write_comparison_csv_report(report, csv_output_path)
+                chart_paths: ChartPaths | None = None
+                if charts_dir is not None:
+                    chart_paths = write_comparison_charts(report, charts_dir)
+                out.write(format_comparison_summary(report, chart_paths=chart_paths))
     except StockPredictionError as exc:
         err.write(f"Error: {exc}\n")
         return 1
