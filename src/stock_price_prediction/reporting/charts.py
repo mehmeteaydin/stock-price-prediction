@@ -4,23 +4,31 @@ import math
 import re
 from pathlib import Path
 
+import numpy as np
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
-from matplotlib.patches import Patch
+from matplotlib.patches import Patch, Rectangle
 
 from stock_price_prediction.errors import ReportingError
 from stock_price_prediction.reporting.formatter import (
     DISCLAIMER,
+    BenchmarkChartPaths,
     ChartPaths,
     validate_output_path,
 )
-from stock_price_prediction.types import ModelComparisonEntry, MultiModelForecastReport
+from stock_price_prediction.types import (
+    ModelComparisonEntry,
+    MultiModelForecastReport,
+    StatisticalBenchmarkReport,
+)
 
 _SAFE_TICKER_CHARS: re.Pattern[str] = re.compile(r"[^a-z0-9._-]")
 _MODEL_STYLES: dict[str, tuple[str, str]] = {
     "NaiveBaseline": ("#6B7280", "--"),
     "Ridge": ("#2563EB", "-"),
     "HistGradientBoostingRegressor": ("#D97706", "-."),
+    "RandomForest": ("#059669", ":"),
+    "MLP": ("#7C3AED", "-"),
 }
 _FALLBACK_COLOR: str = "#059669"
 _GROUP_COLORS: dict[str, str] = {
@@ -180,13 +188,18 @@ def render_actual_vs_predicted_chart(
         fig.clear()
 
 
+def _short_name(model_name: str) -> str:
+    if model_name == "HistGradientBoostingRegressor":
+        return "HistGBR"
+    if model_name == "RandomForest":
+        return "RF"
+    if model_name == "NaiveBaseline":
+        return "Naive"
+    return model_name
+
+
 def _short_model_label(entry: ModelComparisonEntry, selected_model: str) -> str:
-    if entry.model_name == "HistGradientBoostingRegressor":
-        base = "HistGBR"
-    elif entry.model_name == "NaiveBaseline":
-        base = "NaiveBaseline"
-    else:
-        base = entry.model_name
+    base = _short_name(entry.model_name)
     return f"{base}*" if entry.model_name == selected_model else base
 
 
@@ -370,4 +383,214 @@ def write_comparison_charts(
         actual_vs_predicted=actual_path,
         metric_comparison=metric_path,
         retained_features=retained_path,
+    )
+
+
+def render_model_distributions_chart(
+    report: StatisticalBenchmarkReport,
+    output_path: Path,
+) -> Path:
+    """Render side-by-side MAE & RMSE boxplots with deterministic per-run scatter overlay."""
+    if not report.models:
+        raise ReportingError("Cannot render distribution chart without benchmark models.")
+    labels = [_short_name(model.model_name) for model in report.models]
+    colors = [_model_style(model.model_name)[0] for model in report.models]
+    mae_series = [[rec.metrics.mae for rec in model.runs] for model in report.models]
+    rmse_series = [[rec.metrics.rmse for rec in model.runs] for model in report.models]
+    for series_label, all_vals in (("MAE", mae_series), ("RMSE", rmse_series)):
+        for model_name, vals in zip(labels, all_vals, strict=True):
+            if not vals or not all(math.isfinite(v) for v in vals):
+                raise ReportingError(
+                    f"Model '{model_name}' {series_label} distribution contains invalid values."
+                )
+
+    fig = Figure(figsize=(11.0, 5.5), dpi=150)
+    try:
+        axes = fig.subplots(1, 2)
+        panels = (
+            (axes[0], "MAE Distribution (lower is better)", "MAE", mae_series),
+            (axes[1], "RMSE Distribution (lower is better)", "RMSE", rmse_series),
+        )
+        for ax, panel_title, ylabel, series_list in panels:
+            for idx, (vals, color) in enumerate(zip(series_list, colors, strict=True), start=1):
+                arr = np.asarray(vals, dtype=np.float64)
+                q1, med, q3 = np.percentile(arr, [25.0, 50.0, 75.0])
+                iqr = float(q3 - q1)
+                low_bound = float(q1) - 1.5 * iqr
+                high_bound = float(q3) + 1.5 * iqr
+                whisker_vals_low = arr[arr >= low_bound]
+                whisker_vals_high = arr[arr <= high_bound]
+                w_low = float(np.min(whisker_vals_low)) if whisker_vals_low.size else float(q1)
+                w_high = float(np.max(whisker_vals_high)) if whisker_vals_high.size else float(q3)
+                box_half = 0.28
+                # Draw pure OOP boxplot (Rectangle + lines) so matplotlib.pyplot is never imported.
+                box = Rectangle(
+                    (idx - box_half, float(q1)),
+                    box_half * 2.0,
+                    max(iqr, 0.0),
+                    facecolor=color,
+                    alpha=0.35,
+                    edgecolor="#1F2937",
+                    linewidth=1.0,
+                    zorder=2,
+                )
+                ax.add_patch(box)
+                ax.plot(
+                    [idx - box_half, idx + box_half],
+                    [float(med), float(med)],
+                    color="#111827",
+                    linewidth=1.5,
+                    zorder=4,
+                )
+                ax.plot([idx, idx], [w_low, float(q1)], color="#1F2937", linewidth=1.0, zorder=1)
+                ax.plot([idx, idx], [float(q3), w_high], color="#1F2937", linewidth=1.0, zorder=1)
+                cap_half = 0.14
+                ax.plot(
+                    [idx - cap_half, idx + cap_half],
+                    [w_low, w_low],
+                    color="#1F2937",
+                    linewidth=1.0,
+                    zorder=1,
+                )
+                ax.plot(
+                    [idx - cap_half, idx + cap_half],
+                    [w_high, w_high],
+                    color="#1F2937",
+                    linewidth=1.0,
+                    zorder=1,
+                )
+                offsets = np.linspace(-0.15, 0.15, len(vals)) if len(vals) > 1 else np.array([0.0])
+                ax.scatter(
+                    np.full(len(vals), float(idx)) + offsets,
+                    vals,
+                    color=color,
+                    alpha=0.72,
+                    s=14,
+                    edgecolors="none",
+                    zorder=3,
+                )
+            ax.set_xticks(list(range(1, len(labels) + 1)))
+            ax.set_xticklabels(labels, fontsize=9)
+            ax.set_xlim(0.4, len(labels) + 0.6)
+            ax.set_title(panel_title, fontsize=10, fontweight="bold")
+            ax.set_ylabel(ylabel, fontsize=9)
+            ax.grid(True, axis="y", linestyle=":", alpha=0.4)
+
+        fig.suptitle(
+            f"{report.ticker} — Repeated Benchmark Distributions "
+            f"({report.mode}, N={report.n_runs}, best={report.best_model_by_mean_mae})",
+            fontsize=11,
+            fontweight="bold",
+        )
+        fig.text(0.5, 0.01, DISCLAIMER, ha="center", va="bottom", fontsize=8, color="#4B5563")
+        fig.tight_layout(rect=(0.0, 0.05, 1.0, 0.93))
+        return _save_figure_png(
+            fig,
+            output_path,
+            title=f"{report.ticker} Benchmark Distributions",
+        )
+    finally:
+        fig.clear()
+
+
+def render_hypothesis_matrix_chart(
+    report: StatisticalBenchmarkReport,
+    output_path: Path,
+) -> Path:
+    """Render annotated pairwise Holm-Bonferroni Wilcoxon p-value heatmap."""
+    if not report.models:
+        raise ReportingError("Cannot render hypothesis matrix without benchmark models.")
+    model_names = [model.model_name for model in report.models]
+    labels = [_short_name(name) for name in model_names]
+    k = len(model_names)
+    index_by_name = {name: idx for idx, name in enumerate(model_names)}
+    matrix = np.ones((k, k), dtype=np.float64)
+    for pair in report.pairwise_wilcoxon:
+        if pair.model_a not in index_by_name or pair.model_b not in index_by_name:
+            continue
+        if not math.isfinite(pair.p_holm):
+            raise ReportingError(f"Non-finite p_holm for pair {pair.model_a} vs {pair.model_b}.")
+        ia = index_by_name[pair.model_a]
+        ib = index_by_name[pair.model_b]
+        matrix[ia, ib] = pair.p_holm
+        matrix[ib, ia] = pair.p_holm
+
+    fig = Figure(figsize=(8.0, 6.8), dpi=150)
+    try:
+        ax = fig.subplots()
+        im = ax.imshow(matrix, vmin=0.0, vmax=1.0, cmap="YlGn_r", aspect="equal")
+        ax.set_xticks(range(k))
+        ax.set_yticks(range(k))
+        ax.set_xticklabels(labels, fontsize=9, rotation=20, ha="right")
+        ax.set_yticklabels(labels, fontsize=9)
+        for i in range(k):
+            for j in range(k):
+                if i == j:
+                    text = "—"
+                    txt_color = "#4B5563"
+                else:
+                    p_val = float(matrix[i, j])
+                    star = "*" if p_val < report.alpha else ""
+                    text = f"{p_val:.3f}{star}"
+                    txt_color = "#FFFFFF" if p_val < 0.25 else "#111827"
+                ax.text(
+                    j,
+                    i,
+                    text,
+                    ha="center",
+                    va="center",
+                    fontsize=9,
+                    fontweight="bold" if (i != j and matrix[i, j] < report.alpha) else "normal",
+                    color=txt_color,
+                )
+
+        cbar = fig.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
+        cbar.set_label("Holm-Bonferroni adjusted p-value", fontsize=9)
+
+        fr = report.friedman
+        ax.set_title(
+            f"Pairwise Wilcoxon p-values (* = p < {report.alpha:.4g})\n"
+            f"Friedman chi2={fr.statistic:.2f}, p={fr.p_value:.4g}",
+            fontsize=10,
+            fontweight="bold",
+            pad=10,
+        )
+        fig.suptitle(
+            f"{report.ticker} — Statistical Hypothesis Matrix ({report.mode}, N={report.n_runs})",
+            fontsize=11,
+            fontweight="bold",
+        )
+        fig.text(0.5, 0.01, DISCLAIMER, ha="center", va="bottom", fontsize=8, color="#4B5563")
+        fig.tight_layout(rect=(0.0, 0.04, 1.0, 0.94))
+        return _save_figure_png(
+            fig,
+            output_path,
+            title=f"{report.ticker} Hypothesis Matrix",
+        )
+    finally:
+        fig.clear()
+
+
+def write_benchmark_charts(
+    report: StatisticalBenchmarkReport,
+    charts_dir: Path,
+) -> BenchmarkChartPaths:
+    """Validate charts_dir, write both benchmark PNG charts, and return their paths."""
+    validated_dir = validate_charts_dir(charts_dir)
+    prefix = _safe_ticker_prefix(report.ticker)
+    try:
+        validated_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise ReportingError(
+            f"Failed to prepare charts directory '{validated_dir}': {exc}"
+        ) from exc
+    dist_path = render_model_distributions_chart(
+        report, validated_dir / f"{prefix}_model_distributions.png"
+    )
+    matrix_path = render_hypothesis_matrix_chart(
+        report, validated_dir / f"{prefix}_hypothesis_matrix.png"
+    )
+    return BenchmarkChartPaths(
+        model_distributions=dist_path,
+        hypothesis_matrix=matrix_path,
     )

@@ -173,3 +173,121 @@ class MultiModelForecastReport:
     models: tuple[ModelComparisonEntry, ...]
     random_state: int
     feature_selection: FeatureSelectionSummary | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class BenchmarkRunRecord:
+    """Single repeated benchmark run metrics and metadata for one model."""
+
+    run_index: int
+    seed: int
+    train_size: int
+    test_size: int
+    metrics: EvaluationMetrics
+
+
+@dataclass(frozen=True, slots=True)
+class MetricDistributionStats:
+    """Descriptive summary statistics and confidence interval across repeated runs."""
+
+    mean: float
+    std: float
+    median: float
+    iqr: float
+    min_val: float
+    max_val: float
+    ci_low: float
+    ci_high: float
+
+
+@dataclass(frozen=True, slots=True)
+class ShapiroWilkResult:
+    """Shapiro-Wilk normality check result on a model's per-run MAE distribution."""
+
+    statistic: float
+    p_value: float
+    is_normal: bool
+    skipped_zero_variance: bool
+
+
+@dataclass(frozen=True, slots=True)
+class DirectionalBinomialResult:
+    """One-sided Binomial test (H0: p = 0.50, H1: p > 0.50) on non-flat days."""
+
+    n_hits: int
+    n_trials: int
+    observed_accuracy: float
+    p_value: float
+    significant: bool
+
+
+@dataclass(frozen=True, slots=True)
+class ModelBenchmarkSummary:
+    """Aggregated repeated benchmark runs and distributional tests for one model."""
+
+    model_name: str
+    runs: tuple[BenchmarkRunRecord, ...]
+    mae_stats: MetricDistributionStats
+    rmse_stats: MetricDistributionStats
+    mape_stats: MetricDistributionStats
+    directional_accuracy_stats: MetricDistributionStats
+    shapiro_mae: ShapiroWilkResult
+    directional_binomial: DirectionalBinomialResult
+
+
+@dataclass(frozen=True, slots=True)
+class FriedmanTestResult:
+    """Omnibus non-parametric Friedman test across k >= 3 paired models."""
+
+    statistic: float
+    p_value: float
+    significant: bool
+
+
+@dataclass(frozen=True, slots=True)
+class PairwiseComparisonResult:
+    """Paired Wilcoxon signed-rank test with Holm-Bonferroni correction and Cohen's d."""
+
+    model_a: str
+    model_b: str
+    mean_mae_diff: float
+    wilcoxon_statistic: float
+    p_raw: float
+    p_holm: float
+    cohens_d: float | None
+    better_model: str | None
+    significant: bool
+
+
+@dataclass(frozen=True, slots=True)
+class DieboldMarianoResult:
+    """Diebold-Mariano Newey-West HAC forecast-error test on paired daily series."""
+
+    model_a: str
+    model_b: str
+    dm_statistic: float
+    p_raw: float
+    p_holm: float
+    better_model: str | None
+    significant: bool
+
+
+@dataclass(frozen=True, slots=True)
+class StatisticalBenchmarkReport:
+    """Complete repeated benchmark, descriptive statistics, and hypothesis test report."""
+
+    ticker: str
+    last_trading_date: date
+    mode: str
+    n_runs: int
+    alpha: float
+    base_random_state: int
+    feature_groups: tuple[str, ...]
+    feature_filter_enabled: bool
+    min_variance: float
+    max_correlation: float
+    best_model_by_mean_mae: str
+    models: tuple[ModelBenchmarkSummary, ...]
+    friedman: FriedmanTestResult
+    pairwise_wilcoxon: tuple[PairwiseComparisonResult, ...]
+    diebold_mariano: tuple[DieboldMarianoResult, ...]

@@ -9,9 +9,9 @@
 |---|---|---|
 | `data` | Fetch, validate, normalize, and optionally cache 3-year daily OHLCV (`auto_adjust=True`), historical quarterly financials, and daily macro proxy series from `yfinance` | Raw/normalized market DataFrames, input schemas, local cache artifacts |
 | `features` | Pure, leak-free feature engineering partitioned into `technical`, `fundamental`, and `macro` subcomponents, plus explicit `t+1 Close` target alignment | Feature matrices, feature group metadata, target alignment logic |
-| `models` | Uniform fit/predict wrappers for `NaiveBaseline`, `Ridge`, and `HistGradientBoostingRegressor` | Estimator configurations, deterministic random seeds, trained model wrappers |
-| `evaluation` | Chronological and walk-forward time-series splitting plus error metrics (MAE, RMSE, MAPE, directional accuracy) benchmarked against `NaiveBaseline` | Split schedules, evaluation summaries, model comparison DTOs |
-| `reporting` | Terminal summary formatting, structured JSON/CSV output, and headless (`Agg`) `matplotlib` PNG charts including multi-model comparison plots (actual vs. predicted curves and metric comparison bars) | Rendered reports and chart image outputs |
+| `models` | Uniform fit/predict wrappers for `NaiveBaseline`, `Ridge`, `HistGradientBoostingRegressor`, `RandomForest`, and `MLP` | Estimator configurations, deterministic random seeds, trained model wrappers |
+| `evaluation` | Chronological and walk-forward time-series splitting, repeated statistical benchmarking, error metrics (MAE, RMSE, MAPE, directional accuracy), and hypothesis testing (Shapiro-Wilk, Friedman, paired Wilcoxon/Holm-Bonferroni, Diebold-Mariano HAC, Binomial) benchmarked against `NaiveBaseline` | Split schedules, evaluation/benchmark summaries, statistical test DTOs |
+| `reporting` | Terminal summary formatting, structured JSON/CSV output, and headless (`Agg`) `matplotlib` PNG charts including multi-model comparison plots (actual vs. predicted curves, metric bars, retained features) and benchmark statistical plots (MAE/RMSE distributions and hypothesis p-value matrix) | Rendered reports and chart image outputs |
 | `cli` | Command-line argument parsing, boundary input validation, pipeline orchestration, typed error handling, and process exit codes | CLI interface and end-to-end execution wiring |
 
 ## Communication rules

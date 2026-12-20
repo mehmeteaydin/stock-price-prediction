@@ -19,7 +19,9 @@ from stock_price_prediction.evaluation.split import (
 )
 from stock_price_prediction.models import (
     HistGradientBoostingForecastModel,
+    MLPForecastModel,
     NaiveSupervisedModel,
+    RandomForestForecastModel,
     RidgeForecastModel,
     SupervisedForecastModel,
 )
@@ -163,6 +165,8 @@ def evaluate_and_forecast(
         NaiveSupervisedModel,
         lambda: RidgeForecastModel(random_state=random_state),
         lambda: HistGradientBoostingForecastModel(random_state=random_state),
+        lambda: RandomForestForecastModel(random_state=random_state),
+        lambda: MLPForecastModel(random_state=random_state),
     )
 
     entries: list[ModelComparisonEntry] = []

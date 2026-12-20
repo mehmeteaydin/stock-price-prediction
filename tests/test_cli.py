@@ -151,6 +151,8 @@ def test_cli_default_yfinance_ingestion_without_input(tmp_path: Path) -> None:
     assert "NaiveBaseline:" in out_text
     assert "Ridge:" in out_text
     assert "HistGradientBoostingRegressor:" in out_text
+    assert "RandomForest:" in out_text
+    assert "MLP:" in out_text
     assert DISCLAIMER in out_text
 
     payload = json.loads(out_json.read_text(encoding="utf-8"))
@@ -161,6 +163,8 @@ def test_cli_default_yfinance_ingestion_without_input(tmp_path: Path) -> None:
         "NaiveBaseline",
         "Ridge",
         "HistGradientBoostingRegressor",
+        "RandomForest",
+        "MLP",
     }
     assert payload["model_name"] == payload["selected_model"]
     assert payload["predicted_close"] == pytest.approx(
@@ -779,3 +783,135 @@ def test_cli_feature_filter_before_after_charts_and_validation(tmp_path: Path) -
     assert code_all_drop != 0
     assert err_all_drop.getvalue().startswith("Error:")
     assert "Traceback" not in err_all_drop.getvalue()
+
+
+def test_cli_statistical_benchmark_modes_charts_and_validation(tmp_path: Path) -> None:
+    """AC-4, AC-5, AC-6: Benchmark CLI modes, charts, filter passthrough, and fail-fast guards."""
+    provider = _MockMarketProvider(rows=505, varied_macros=True)
+    cache_dir = tmp_path / "bench_cache"
+    wf_json = tmp_path / "wf.json"
+    wf_csv = tmp_path / "wf.csv"
+    wf_charts = tmp_path / "wf_charts"
+    ms_json = tmp_path / "ms.json"
+
+    wf_out = io.StringIO()
+    code_wf = run(
+        [
+            "--ticker",
+            "AAPL",
+            "--cache-dir",
+            str(cache_dir),
+            "--benchmark-runs",
+            "5",
+            "--benchmark-mode",
+            "walk-forward",
+            "--alpha",
+            "0.05",
+            "--output-json",
+            str(wf_json),
+            "--output-csv",
+            str(wf_csv),
+            "--charts-dir",
+            str(wf_charts),
+        ],
+        stdout=wf_out,
+        stderr=io.StringIO(),
+        provider=provider,
+        today_utc=date(2026, 12, 12),
+    )
+    assert code_wf == 0
+    assert provider.calls == 1
+    assert "Friedman omnibus test:" in wf_out.getvalue()
+    assert "model_distributions=" in wf_out.getvalue()
+    assert "hypothesis_matrix=" in wf_out.getvalue()
+    assert (wf_charts / "aapl_model_distributions.png").is_file()
+    assert (wf_charts / "aapl_hypothesis_matrix.png").is_file()
+    assert "matplotlib.pyplot" not in sys.modules
+
+    wf_payload = json.loads(wf_json.read_text(encoding="utf-8"))
+    assert wf_payload["mode"] == "walk-forward"
+    assert wf_payload["n_runs"] == 5
+    assert wf_payload["feature_filter"]["enabled"] is True
+    assert set(wf_payload["models"].keys()) == {
+        "NaiveBaseline",
+        "Ridge",
+        "HistGradientBoostingRegressor",
+        "RandomForest",
+        "MLP",
+    }
+    assert wf_csv.is_file()
+
+    # Multi-seed with --no-feature-filter verifies passthrough & omitting --charts-dir writes none
+    code_ms = run(
+        [
+            "--ticker",
+            "AAPL",
+            "--cache-dir",
+            str(cache_dir),
+            "--benchmark-runs",
+            "5",
+            "--benchmark-mode",
+            "multi-seed",
+            "--no-feature-filter",
+            "--output-json",
+            str(ms_json),
+        ],
+        stdout=io.StringIO(),
+        stderr=io.StringIO(),
+        provider=provider,
+        today_utc=date(2026, 12, 12),
+    )
+    assert code_ms == 0
+    assert provider.calls == 1
+    ms_payload = json.loads(ms_json.read_text(encoding="utf-8"))
+    assert ms_payload["mode"] == "multi-seed"
+    assert ms_payload["feature_filter"]["enabled"] is False
+
+    # Pre-ingestion validation errors never call provider
+    for bad_args in (
+        ["--ticker", "AAPL", "--benchmark-runs", "4"],
+        ["--ticker", "AAPL", "--benchmark-runs", "5", "--alpha", "0"],
+        ["--ticker", "AAPL", "--benchmark-runs", "5", "--alpha", "1.2"],
+        ["--ticker", "AAPL", "--benchmark-runs", "5", "--alpha", "nan"],
+        ["--ticker", "AAPL", "--benchmark-mode", "multi-seed"],
+        ["--ticker", "AAPL", "--alpha", "0.05"],
+    ):
+        err_buf = io.StringIO()
+        code_bad = run(
+            bad_args,
+            stdout=io.StringIO(),
+            stderr=err_buf,
+            provider=provider,
+            today_utc=date(2026, 12, 12),
+        )
+        assert code_bad != 0
+        assert provider.calls == 1
+        assert err_buf.getvalue().startswith("Error:")
+        assert "Traceback" not in err_buf.getvalue()
+
+    csv_in = _write_sample_csv(tmp_path / "bench_combo.csv")
+    for combo_args in (
+        ["--ticker", "AAPL", "--input", str(csv_in), "--benchmark-runs", "5"],
+        ["--ticker", "AAPL", "--input", str(csv_in), "--benchmark-mode", "multi-seed"],
+        ["--ticker", "AAPL", "--input", str(csv_in), "--alpha", "0.05"],
+    ):
+        err_combo = io.StringIO()
+        code_combo = run(combo_args, stdout=io.StringIO(), stderr=err_combo, provider=provider)
+        assert code_combo != 0
+        assert provider.calls == 1
+        assert err_combo.getvalue().startswith("Error:")
+        assert "Traceback" not in err_combo.getvalue()
+
+    # Insufficient history for requested fold count fails cleanly with Error:
+    short_provider = _MockMarketProvider(rows=54)
+    err_short = io.StringIO()
+    code_short = run(
+        ["--ticker", "AAPL", "--benchmark-runs", "10"],
+        stdout=io.StringIO(),
+        stderr=err_short,
+        provider=short_provider,
+        today_utc=date(2026, 12, 12),
+    )
+    assert code_short != 0
+    assert err_short.getvalue().startswith("Error:")
+    assert "Traceback" not in err_short.getvalue()

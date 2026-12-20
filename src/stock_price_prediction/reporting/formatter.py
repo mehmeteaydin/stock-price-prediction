@@ -11,6 +11,7 @@ from stock_price_prediction.types import (
     EvaluationMetrics,
     ForecastResult,
     MultiModelForecastReport,
+    StatisticalBenchmarkReport,
 )
 
 DISCLAIMER: str = "Informational/research forecast only — not financial advice."
@@ -23,6 +24,14 @@ class ChartPaths:
     actual_vs_predicted: Path
     metric_comparison: Path
     retained_features: Path | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class BenchmarkChartPaths:
+    """File paths for rendered statistical benchmark PNG charts."""
+
+    model_distributions: Path
+    hypothesis_matrix: Path
 
 
 def validate_output_path(output_path: Path) -> Path:
@@ -257,4 +266,235 @@ def write_comparison_csv_report(
     """Validate destination path and write out-of-sample Test trajectories CSV."""
     return _write_validated_text(
         format_comparison_csv(report), output_path, label="comparison CSV report"
+    )
+
+
+def _dist_stats_dict(
+    stats_obj: object,
+) -> dict[str, float]:
+    from stock_price_prediction.types import MetricDistributionStats
+
+    assert isinstance(stats_obj, MetricDistributionStats)
+    return {
+        "ci_high": round(stats_obj.ci_high, 6),
+        "ci_low": round(stats_obj.ci_low, 6),
+        "iqr": round(stats_obj.iqr, 6),
+        "max": round(stats_obj.max_val, 6),
+        "mean": round(stats_obj.mean, 6),
+        "median": round(stats_obj.median, 6),
+        "min": round(stats_obj.min_val, 6),
+        "std": round(stats_obj.std, 6),
+    }
+
+
+def format_benchmark_summary(
+    report: StatisticalBenchmarkReport,
+    *,
+    chart_paths: BenchmarkChartPaths | None = None,
+) -> str:
+    """Format repeated statistical benchmark and hypothesis test results for stdout."""
+    lines = [
+        f"Ticker: {report.ticker}",
+        f"Last trading date: {report.last_trading_date.isoformat()}",
+        (
+            f"Benchmark mode: {report.mode} | runs={report.n_runs} | "
+            f"alpha={report.alpha:.4g} | base_seed={report.base_random_state}"
+        ),
+        f"Feature groups: {', '.join(report.feature_groups)}",
+        (
+            f"Feature filter: enabled={str(report.feature_filter_enabled).lower()} "
+            f"(min_var={report.min_variance:.1e}, max_corr={report.max_correlation:.2f})"
+        ),
+        f"Best model (lowest mean MAE): {report.best_model_by_mean_mae}",
+        "Model distributions (mean +/- std [95% CI]):",
+    ]
+    for model in report.models:
+        ms = model.mae_stats
+        rs = model.rmse_stats
+        sh = model.shapiro_mae
+        bi = model.directional_binomial
+        sh_label = "skipped(zero-var)" if sh.skipped_zero_variance else f"p={sh.p_value:.4g}"
+        lines.append(
+            f"  {model.model_name}: "
+            f"MAE={ms.mean:.4f} +/- {ms.std:.4f} [{ms.ci_low:.4f}, {ms.ci_high:.4f}] | "
+            f"RMSE={rs.mean:.4f} +/- {rs.std:.4f} | "
+            f"Shapiro({sh_label}) | "
+            f"DirBinom({bi.n_hits}/{bi.n_trials}, acc={bi.observed_accuracy:.2%}, "
+            f"p={bi.p_value:.4g}, sig={str(bi.significant).lower()})"
+        )
+    fr = report.friedman
+    lines.append(
+        f"Friedman omnibus test: chi2={fr.statistic:.4f}, p={fr.p_value:.4g}, "
+        f"significant={str(fr.significant).lower()}"
+    )
+    lines.append("Pairwise Wilcoxon (Holm-Bonferroni corrected):")
+    for pair in report.pairwise_wilcoxon:
+        d_text = f"{pair.cohens_d:.3f}" if pair.cohens_d is not None else "n/a"
+        better = pair.better_model if pair.better_model is not None else "tie"
+        lines.append(
+            f"  {pair.model_a} vs {pair.model_b}: "
+            f"p_raw={pair.p_raw:.4g}, p_holm={pair.p_holm:.4g}, "
+            f"effect_size={d_text}, better={better}, "
+            f"sig={str(pair.significant).lower()}"
+        )
+    lines.append("Diebold-Mariano HAC forecast-error tests:")
+    for dm in report.diebold_mariano:
+        better = dm.better_model if dm.better_model is not None else "tie"
+        lines.append(
+            f"  {dm.model_a} vs {dm.model_b}: "
+            f"dm={dm.dm_statistic:.4f}, p_raw={dm.p_raw:.4g}, p_holm={dm.p_holm:.4g}, "
+            f"better={better}, sig={str(dm.significant).lower()}"
+        )
+    if chart_paths is not None:
+        lines.append(
+            "Charts: "
+            f"model_distributions={chart_paths.model_distributions}, "
+            f"hypothesis_matrix={chart_paths.hypothesis_matrix}"
+        )
+    lines.append(f"Notice: {DISCLAIMER}")
+    return "\n".join(lines) + "\n"
+
+
+def format_benchmark_json(report: StatisticalBenchmarkReport) -> str:
+    """Serialize statistical benchmark results into deterministic sorted JSON."""
+    payload: dict[str, object] = {
+        "alpha": report.alpha,
+        "base_random_state": report.base_random_state,
+        "best_model_by_mean_mae": report.best_model_by_mean_mae,
+        "diebold_mariano": [
+            {
+                "better_model": item.better_model,
+                "dm_statistic": round(item.dm_statistic, 6),
+                "model_a": item.model_a,
+                "model_b": item.model_b,
+                "p_holm": round(item.p_holm, 6),
+                "p_raw": round(item.p_raw, 6),
+                "significant": item.significant,
+            }
+            for item in report.diebold_mariano
+        ],
+        "disclaimer": DISCLAIMER,
+        "feature_filter": {
+            "enabled": report.feature_filter_enabled,
+            "max_correlation": report.max_correlation,
+            "min_variance": report.min_variance,
+        },
+        "feature_groups": list(report.feature_groups),
+        "friedman": {
+            "p_value": round(report.friedman.p_value, 6),
+            "significant": report.friedman.significant,
+            "statistic": round(report.friedman.statistic, 6),
+        },
+        "last_trading_date": report.last_trading_date.isoformat(),
+        "mode": report.mode,
+        "models": {
+            model.model_name: {
+                "directional_accuracy": _dist_stats_dict(model.directional_accuracy_stats),
+                "directional_binomial": {
+                    "n_hits": model.directional_binomial.n_hits,
+                    "n_trials": model.directional_binomial.n_trials,
+                    "observed_accuracy": round(model.directional_binomial.observed_accuracy, 6),
+                    "p_value": round(model.directional_binomial.p_value, 6),
+                    "significant": model.directional_binomial.significant,
+                },
+                "mae": _dist_stats_dict(model.mae_stats),
+                "mape": _dist_stats_dict(model.mape_stats),
+                "rmse": _dist_stats_dict(model.rmse_stats),
+                "runs": [
+                    {
+                        "directional_accuracy": round(rec.metrics.directional_accuracy, 6),
+                        "mae": round(rec.metrics.mae, 6),
+                        "mape": round(rec.metrics.mape, 6),
+                        "rmse": round(rec.metrics.rmse, 6),
+                        "run_index": rec.run_index,
+                        "seed": rec.seed,
+                        "test_size": rec.test_size,
+                        "train_size": rec.train_size,
+                    }
+                    for rec in model.runs
+                ],
+                "shapiro_mae": {
+                    "is_normal": model.shapiro_mae.is_normal,
+                    "p_value": round(model.shapiro_mae.p_value, 6),
+                    "skipped_zero_variance": model.shapiro_mae.skipped_zero_variance,
+                    "statistic": round(model.shapiro_mae.statistic, 6),
+                },
+            }
+            for model in report.models
+        },
+        "n_runs": report.n_runs,
+        "notice": DISCLAIMER,
+        "pairwise_wilcoxon": [
+            {
+                "better_model": item.better_model,
+                "effect_size": round(item.cohens_d, 6) if item.cohens_d is not None else None,
+                "mean_mae_diff": round(item.mean_mae_diff, 6),
+                "model_a": item.model_a,
+                "model_b": item.model_b,
+                "p_holm": round(item.p_holm, 6),
+                "p_raw": round(item.p_raw, 6),
+                "significant": item.significant,
+                "wilcoxon_statistic": round(item.wilcoxon_statistic, 6),
+            }
+            for item in report.pairwise_wilcoxon
+        ],
+        "ticker": report.ticker,
+    }
+    return json.dumps(payload, indent=2, sort_keys=True) + "\n"
+
+
+def write_benchmark_json_report(
+    report: StatisticalBenchmarkReport,
+    output_path: Path,
+) -> Path:
+    """Validate destination path and write statistical benchmark JSON report."""
+    return _write_validated_text(
+        format_benchmark_json(report), output_path, label="benchmark JSON report"
+    )
+
+
+def format_benchmark_csv(report: StatisticalBenchmarkReport) -> str:
+    """Serialize long-form per-run benchmark rows as RFC-clean CSV with BR-8 notice column."""
+    buf = io.StringIO()
+    writer = csv.writer(buf, lineterminator="\n")
+    writer.writerow(
+        [
+            "run_index",
+            "seed",
+            "model_name",
+            "train_size",
+            "test_size",
+            "mae",
+            "rmse",
+            "mape",
+            "directional_accuracy",
+            "notice",
+        ]
+    )
+    for model in report.models:
+        for rec in model.runs:
+            writer.writerow(
+                [
+                    rec.run_index,
+                    rec.seed,
+                    model.model_name,
+                    rec.train_size,
+                    rec.test_size,
+                    f"{rec.metrics.mae:.6f}",
+                    f"{rec.metrics.rmse:.6f}",
+                    f"{rec.metrics.mape:.6f}",
+                    f"{rec.metrics.directional_accuracy:.6f}",
+                    DISCLAIMER,
+                ]
+            )
+    return buf.getvalue()
+
+
+def write_benchmark_csv_report(
+    report: StatisticalBenchmarkReport,
+    output_path: Path,
+) -> Path:
+    """Validate destination path and write per-run benchmark metrics CSV."""
+    return _write_validated_text(
+        format_benchmark_csv(report), output_path, label="benchmark CSV report"
     )
